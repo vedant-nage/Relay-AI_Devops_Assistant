@@ -1,4 +1,4 @@
-
+const logger =require("../utils/logger");
 const dockerTool = require("../tools/docker.tool");
 const parser = require("../parsers/docker.parser");
 const formatter=require("../formatter/formatter");
@@ -15,8 +15,7 @@ const run = async (message) => {
         docker_compose_up: dockerTool.docker_compose_up,
     };
 
-    //console.log("Selected Tool:", tool);
-
+    // console.log("Selected Tool:", tool);
     const result = await executor.execute(
         tools,
         tool,
@@ -27,7 +26,8 @@ const run = async (message) => {
         agent:"Docker",
         userMessage:message,
         toolOutput:result,
-    })
+    });
+    
     return {
         agent: "Docker",
         success: true,

@@ -1,9 +1,9 @@
-
 const kubernetesTool = require("../tools/kubernetes.tool");
 const parser = require("../parsers/docker.parser");
 const formatter=require("../formatter/formatter");
 const {executor} = require("../executor/tool.executor");
-console.log("executor:", executor);
+const logger = require("../utils/logger");
+
 const tools = {
     kubectl_get_pods: kubernetesTool.getPods,
     kubectl_get_nodes: kubernetesTool.getNodes,
@@ -31,18 +31,18 @@ const run = async (message) => {
             userMessage:message,
             toolOutput:result,
         });
+        logger.success("Kubernetes command executed successfully");
 
         return {
             agent: "Kubernetes",
             success: true,
-            reply: formatted,
-        };
+        };      
 
     }catch(err){
+        logger.error(err.message);
         return{
             agent:"Kubernetes",
             success:false,
-            reply:err.message,
         };
     }
 };

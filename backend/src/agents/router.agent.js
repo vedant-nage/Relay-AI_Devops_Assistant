@@ -1,4 +1,5 @@
 const llm = require("../services/llm.service");
+const logger= require("../utils/logger");
 
 const dockerAgent = require("./docker.agent");
 const kubernetesAgent = require("./kubernetes.agent");
@@ -27,7 +28,7 @@ const route = async (message) => {
 
     const agent = await llm.chat(routerPrompt, message);
 
-    console.log("Selected Agent:", agent);
+    logger,info("Selected Agent : " ,agent);
 
     switch (agent.trim().toLowerCase()) {
 
