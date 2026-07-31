@@ -3,7 +3,7 @@ const logger= require("../utils/logger");
 
 const dockerAgent = require("./docker.agent");
 const kubernetesAgent = require("./kubernetes.agent");
-const gitAgent = require("./git.agent");
+const gitAgent = require("./github.agent");
 const linuxAgent = require("./linux.agent");
 const awsAgent = require("./aws.agent");
 const routerPrompt = `
@@ -28,7 +28,7 @@ const route = async (message) => {
 
     const agent = await llm.chat(routerPrompt, message);
 
-    logger,info("Selected Agent : " ,agent);
+    logger.info("Selected Agent : " ,agent);
 
     switch (agent.trim().toLowerCase()) {
 

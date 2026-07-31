@@ -2,6 +2,7 @@ const ollama = require("../config/ollama");
 
 const chat = async (systemPrompt, userMessage) => {
 
+    
     const response = await ollama.chat({
         model: process.env.OLLAMA_MODEL,
         messages: [
