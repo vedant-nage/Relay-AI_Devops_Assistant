@@ -7,7 +7,5 @@ const execute = async (tools, tool, args = []) => {
 };
 
 module.exports = {
-    executor:{
-        execute,
-    }
+    execute,
 };
