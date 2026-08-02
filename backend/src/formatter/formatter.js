@@ -1,4 +1,5 @@
-const llm = require("../services/llm.service");
+const llm = require("../services/groq.service");
+
 const formatterPrompt = require("../prompts/formatter.prompt");
 
 const format = async ({ agent, userMessage, toolOutput }) => {

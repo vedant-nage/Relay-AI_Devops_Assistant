@@ -16,6 +16,33 @@ const dockerTool = {
         }
     },
 
+    async docker_start(container) {
+        const { stdout } = await execAsync(`docker start ${container}`);
+        return stdout.trim();
+    },
+
+    async docker_stop(container) {
+        try {
+            const { stdout } = await execAsync(`docker stop ${container}`);
+            logger.success("Docker command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to stop container : ${err.stderr || err.message}`);
+        }
+    },
+
+    async docker_restart(container) {
+        try {
+            const { stdout } = await execAsync(`docker restart ${container}`);
+            logger.success("Docker command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to restart container : ${err.stderr || err.message}`);
+        }
+    },
+
     async docker_images() {
         try {
             const { stdout } = await execAsync("docker images");

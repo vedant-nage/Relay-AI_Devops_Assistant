@@ -1,6 +1,6 @@
 const awsTool = require("../tools/aws.tool");
 const parser = require("../parsers/aws.parser");
-const executor = require("../executor/tool.executor");
+const {execute} = require("../executor/tool.executor");
 const formatter = require("../formatter/formatter");
 const logger = require("../utils/logger");
 
@@ -25,7 +25,7 @@ const run = async (message) => {
         logger.info("Selected Tool:", tool);
 
         const result =
-            await executor.execute(
+            await execute(
                 tools,
                 tool,
                 args

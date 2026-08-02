@@ -4,7 +4,7 @@ const parser = require("../parsers/docker.parser");
 const formatter=require("../formatter/formatter");
 const {execute} = require("../executor/tool.executor");
 const run = async (message) => {
-
+    console.log(execute);
     const { tool, arguments: args } = await parser.parse(message);
 
     const tools = {
@@ -13,10 +13,14 @@ const run = async (message) => {
         docker_logs: dockerTool.docker_logs,
         docker_inspect: dockerTool.docker_inspect,
         docker_compose_up: dockerTool.docker_compose_up,
+
+        docker_start: dockerTool.docker_start,
+        docker_stop: dockerTool.docker_stop,
+        docker_restart: dockerTool.docker_restart,
     };
 
     // console.log("Selected Tool:", tool);
-    const result = await executor.execute(
+    const result = await execute(
         tools,
         tool,
         args

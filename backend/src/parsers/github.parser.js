@@ -1,4 +1,5 @@
-const llm=require("../services/llm.service");
+const llm = require("../services/groq.service");
+
 const githubPrompt=require("../prompts/github.prompt");
 
 const parse = async (message) => {

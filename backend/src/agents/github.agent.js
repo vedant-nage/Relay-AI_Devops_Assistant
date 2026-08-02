@@ -1,24 +1,31 @@
 const logger =require("../utils/logger");
 const gitTool = require("../tools/github.tool");
-const parser = require("../parsers/github.praser");
+const parser = require("../parsers/github.parser");
 const formatter=require("../formatter/formatter");
-const {executor} = require("../executor/tool.executor");
+const {execute} = require("../executor/tool.executor");
 const run = async (message) => {
 
     try{
             const { tool, arguments: args } = await parser.parse(message);
 
             const tools = {
-                git_status: gitTool.git_status,
-                git_branch: gitTool.git_branch,
-                git_log: gitTool.git_log,
-                git_diff: gitTool.git_diff,
-                git_pull: gitTool.git_pull,
+
+                git_status: gitTool.status,
+                git_log: gitTool.log,
+                git_branch: gitTool.branch,
+                git_diff: gitTool.diff,
+                git_remote: gitTool.remote,
+                git_show: gitTool.show,
+                git_add: gitTool.add,
+                git_commit: gitTool.commit,
+                git_pull: gitTool.pull,
+                git_push: gitTool.push
+
             };
 
             // console.log("Selected Tool:", tool);
             logger.info("Selected agent :",tool)
-            const result = await executor.execute(
+            const result = await execute(
                 tools,
                 tool,
                 args

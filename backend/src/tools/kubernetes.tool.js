@@ -1,75 +1,131 @@
 const { exec } = require("child_process");
 const util = require("util");
+const logger = require("../utils/logger");
 
-const run = util.promisify(exec);
+const execAsync = util.promisify(exec);
 
-const k8sTool = {
+const kubernetesTool = {
 
     async getPods() {
         try {
-            const { stdout } = await run("kubectl get pods");
+            const { stdout } = await execAsync("kubectl get pods");
             logger.success("Kubernetes command executed successfully.");
             return stdout.trim();
-        }catch(err){
-            throw new Error(`Failed to get pod : ${err.stderr || err.message}`);
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get pods: ${err.stderr || err.message}`);
         }
     },
 
     async getNodes() {
-        try{
-            const { stdout } = await run("kubectl get nodes");
+        try {
+            const { stdout } = await execAsync("kubectl get nodes");
             logger.success("Kubernetes command executed successfully.");
             return stdout.trim();
-        }catch(err){
+        } catch (err) {
             logger.error(err.message);
-            throw new Error(`Failed to get nodes : ${err.stderr || err.message}`);
-        }
-    },
-
-    async describePod(pod) {
-        try{
-            const { stdout } = await run(`kubectl describe pod ${pod}`);
-            logger.success("Kubernetes command executed successfully.");
-            return stdout.trim();
-        }catch(err){
-            logger.error(err.message);
-            throw new Error(`Failed to Descibe pod : ${err.stderr || err.message}`);
-        }
-    },
-
-    async getLogs(pod) {
-        try{
-            const { stdout } = await run(`kubectl logs ${pod}`);
-            logger.success("Kubernetes command executed successfully.");
-            return stdout.trim();
-        }catch(err){
-            logger.error(err.message);
-            throw new Error(`Failed Show Logs : ${err.stderr || err.message}`);
+            throw new Error(`Failed to get nodes: ${err.stderr || err.message}`);
         }
     },
 
     async getServices() {
-        try{
-            const { stdout } = await run("kubectl get services");
+        try {
+            const { stdout } = await execAsync("kubectl get services");
             logger.success("Kubernetes command executed successfully.");
             return stdout.trim();
-        }catch(err){
+        } catch (err) {
             logger.error(err.message);
-            throw new Error(`Failed Show Service : ${err.stderr || err.message}`);
+            throw new Error(`Failed to get services: ${err.stderr || err.message}`);
         }
     },
 
     async getDeployments() {
-        try{
-            const { stdout } = await run("kubectl get deployments");
+        try {
+            const { stdout } = await execAsync("kubectl get deployments");
             logger.success("Kubernetes command executed successfully.");
             return stdout.trim();
-        }catch(err){
+        } catch (err) {
             logger.error(err.message);
-            throw new Error(`Failed to get Deployment : ${err.stderr || err.message}`);
+            throw new Error(`Failed to get deployments: ${err.stderr || err.message}`);
         }
-    }
+    },
 
+    async describePod(pod) {
+        try {
+            const { stdout } = await execAsync(`kubectl describe pod ${pod}`);
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to describe pod: ${err.stderr || err.message}`);
+        }
+    },
+
+    async getLogs(pod) {
+        try {
+            const { stdout } = await execAsync(`kubectl logs ${pod}`);
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get logs: ${err.stderr || err.message}`);
+        }
+    },
+
+    async getNamespaces() {
+        try {
+            const { stdout } = await execAsync("kubectl get namespaces");
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get namespaces: ${err.stderr || err.message}`);
+        }
+    },
+
+    async getEvents() {
+        try {
+            const { stdout } = await execAsync("kubectl get events");
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get events: ${err.stderr || err.message}`);
+        }
+    },
+
+    async getConfigMaps() {
+        try {
+            const { stdout } = await execAsync("kubectl get configmaps");
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get ConfigMaps: ${err.stderr || err.message}`);
+        }
+    },
+
+    async getSecrets() {
+        try {
+            const { stdout } = await execAsync("kubectl get secrets");
+            logger.success("Kubernetes command executed successfully.");
+            return stdout.trim();
+        } catch (err) {
+            logger.error(err.message);
+            throw new Error(`Failed to get secrets: ${err.stderr || err.message}`);
+        }
+    },
+    
+    async getAll() {
+    try {
+        const { stdout } = await execAsync("kubectl get all");
+        logger.success("Kubernetes command executed successfully.");
+        return stdout.trim();
+    } catch (err) {
+        logger.error(err.message);
+        throw new Error(`Failed to get resources : ${err.stderr || err.message}`);
+    }
+}
 };
 
-module.exports = k8sTool;
+module.exports = kubernetesTool;

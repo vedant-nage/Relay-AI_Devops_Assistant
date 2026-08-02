@@ -1,4 +1,4 @@
-const llm = require("../services/llm.service");
+const llm = require("../services/groq.service");
 const awsPrompt = require("../prompts/aws.prompt");
 
 const parse = async (message) => {

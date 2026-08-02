@@ -1,4 +1,5 @@
-const llm=require("../services/llm.service");
+const llm = require("../services/groq.service");
+
 const kubernetePrompt=require("../prompts/kubernetes.prompt");
 
 const parse = async (message) => {
@@ -6,7 +7,7 @@ const parse = async (message) => {
         const response = await llm.chat(kubernetePrompt, message);
 
         console.log("LLM Response:", response);
-
+        // console.log(kubernetePrompt);
         return JSON.parse(response);
     } catch (err) {
         throw new Error("Failed to parse LLM response.");

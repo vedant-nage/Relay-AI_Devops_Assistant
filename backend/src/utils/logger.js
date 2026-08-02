@@ -1,20 +1,23 @@
-const timestamp = ()=>{
+const timestamp = () => {
     return new Date().toISOString();
 };
 
-const logger={
-    info(...agrs){
-        console.log(`[${timestamp()}] [INFO]`,...agrs);
-    },
-    warn(...agrs){
-        console.warn(`[${timestamp()}] [WARN]`,...agrs);
-    },
-    error(...agrs){
-        console.error(`[${timestamp()}] [ERROR]`,...agrs);
-    },
-    success(...agrs){
-        console.error(`[${timestamp()}] [ERROR]`,...agrs);
+const logger = {
+    info(...args) {
+        console.log(`[${timestamp()}] [INFO]`, ...args);
     },
 
+    warn(...args) {
+        console.warn(`[${timestamp()}] [WARN]`, ...args);
+    },
+
+    error(...args) {
+        console.error(`[${timestamp()}] [ERROR]`, ...args);
+    },
+
+    success(...args) {
+        console.log(`[${timestamp()}] [SUCCESS]`, ...args);
+    }
 };
-module.exports=logger;
+
+module.exports = logger;

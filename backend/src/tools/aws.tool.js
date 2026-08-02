@@ -2,13 +2,13 @@ const { exec } = require("child_process");
 const util = require("util");
 const logger = require("../utils/logger");
 
-const run = util.promisify(exec);
+const execAsync = util.promisify(exec);
 
 const awsTool = {
 
     async aws_ec2_instances() {
         try {
-            const { stdout } = await run("aws ec2 describe-instances");
+            const { stdout } = await execAsync("aws ec2 describe-instances");
             logger.success("EC2 instances fetched successfully.");
             return stdout.trim();
         } catch (err) {
@@ -19,7 +19,7 @@ const awsTool = {
 
     async aws_s3_buckets() {
         try {
-            const { stdout } = await run("aws s3 ls");
+            const { stdout } = await execAsync("aws s3 ls");
             logger.success("S3 buckets fetched successfully.");
             return stdout.trim();
         } catch (err) {
@@ -30,7 +30,7 @@ const awsTool = {
 
     async aws_iam_users() {
         try {
-            const { stdout } = await run("aws iam list-users");
+            const { stdout } = await execAsync("aws iam list-users");
             logger.success("IAM users fetched successfully.");
             return stdout.trim();
         } catch (err) {
@@ -41,7 +41,7 @@ const awsTool = {
 
     async aws_iam_roles() {
         try {
-            const { stdout } = await run("aws iam list-roles");
+            const { stdout } = await execAsync("aws iam list-roles");
             logger.success("IAM roles fetched successfully.");
             return stdout.trim();
         } catch (err) {
@@ -52,7 +52,7 @@ const awsTool = {
 
     async aws_ecr_repositories() {
         try {
-            const { stdout } = await run("aws ecr describe-repositories");
+            const { stdout } = await execAsync("aws ecr describe-repositories");
             logger.success("ECR repositories fetched successfully.");
             return stdout.trim();
         } catch (err) {
@@ -63,7 +63,7 @@ const awsTool = {
 
     async aws_eks_clusters() {
         try {
-            const { stdout } = await run("aws eks list-clusters");
+            const { stdout } = await execAsync("aws eks list-clusters");
             logger.success("EKS clusters fetched successfully.");
             return stdout.trim();
         } catch (err) {

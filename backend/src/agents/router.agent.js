@@ -1,34 +1,20 @@
-const llm = require("../services/llm.service");
-const logger= require("../utils/logger");
+const llm = require("../services/groq.service");
+
+const logger = require("../utils/logger");
+
+const routerPrompt = require("../prompts/router.prompt");
 
 const dockerAgent = require("./docker.agent");
 const kubernetesAgent = require("./kubernetes.agent");
 const gitAgent = require("./github.agent");
-const linuxAgent = require("./linux.agent");
+
 const awsAgent = require("./aws.agent");
-const routerPrompt = `
-You are an AI Router.
-
-Available agents:
-
-- docker
-- kubernetes
-- git
-- linux
-- aws
-
-Read the user's request.
-
-Return ONLY ONE WORD from the above list.
-
-Do not explain anything.
-`;
 
 const route = async (message) => {
 
     const agent = await llm.chat(routerPrompt, message);
 
-    logger.info("Selected Agent : " ,agent);
+    logger.info("Selected Agent:", agent);
 
     switch (agent.trim().toLowerCase()) {
 
@@ -50,11 +36,12 @@ const route = async (message) => {
         default:
             return {
                 agent: "Unknown",
+                success: false,
                 reply: "I don't know which agent should handle this request."
             };
     }
 };
 
 module.exports = {
-    route
+    route,
 };

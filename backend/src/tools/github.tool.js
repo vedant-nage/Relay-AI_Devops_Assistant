@@ -1,74 +1,69 @@
 const { exec } = require("child_process");
 const util = require("util");
-const logger=require("../utils/logger");
+const logger = require("../utils/logger");
+
 const execAsync = util.promisify(exec);
 
 const gitTool = {
 
-    async git_status() {
-        try {
-            const { stdout } = await execAsync("git status");
-            logger.success("git status executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.error(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+    async status() {
+        const { stdout } = await execAsync("git status");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     },
 
-    async git_branch() {
-        try {
-            const { stdout } = await execAsync("git branch");
-            logger.success("git branch executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.success(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+    async log() {
+        const { stdout } = await execAsync("git log --oneline -10");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     },
 
-    async git_log(container) {
-        try {
-            const { stdout } = await execAsync("git log --oneline -10");
-            logger.success("git logs executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.success(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+    async branch() {
+        const { stdout } = await execAsync("git branch");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     },
 
-
-    async git_diff(container) {
-        try {
-            const { stdout } = await execAsync("git diff");
-            logger.success("git diff executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.success(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+    async diff() {
+        const { stdout } = await execAsync("git diff");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     },
 
-    async git_pull() {
-        try {
-            const { stdout } = await execAsync("git pull");
-            logger.success("git pull executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.success(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+    async remote() {
+        const { stdout } = await execAsync("git remote -v");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     },
-    async git_push() {
-        try {
-            const { stdout } = await execAsync("git push");
-            logger.success("git puush executed successfully.");
-            return stdout.trim();
-        } catch (err) {
-            logger.success(err.message);
-            throw new Error(err.stderr || err.message);
-        }
+
+    async show(commit) {
+        const { stdout } = await execAsync(`git show ${commit}`);
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
+    },
+
+    async add(file) {
+        const { stdout } = await execAsync(`git add ${file}`);
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
+    },
+
+    async commit(message) {
+        const { stdout } = await execAsync(`git commit -m "${message}"`);
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
+    },
+
+    async pull() {
+        const { stdout } = await execAsync("git pull");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
+    },
+
+    async push() {
+        const { stdout } = await execAsync("git push");
+        logger.success("Git command executed successfully.");
+        return stdout.trim();
     }
 
 };
