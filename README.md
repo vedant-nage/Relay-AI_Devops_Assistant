@@ -41,15 +41,6 @@ Install dependencies:
 npm install
 ```
 
-Create a `.env` file and add your configuration:
-
-```env
-OPENAI_API_KEY=your_api_key
-AWS_REGION=your_region
-AWS_ACCESS_KEY_ID=your_access_key
-AWS_SECRET_ACCESS_KEY=your_secret_key
-```
-
 Start the development server:
 
 ```bash
