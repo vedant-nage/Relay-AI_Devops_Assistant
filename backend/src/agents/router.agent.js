@@ -1,45 +1,55 @@
 const llm = require("../services/groq.service");
-
 const logger = require("../utils/logger");
 
 const routerPrompt = require("../prompts/router.prompt");
 
+const { AGENTS } = require("../config/constants");
+
 const dockerAgent = require("./docker.agent");
 const kubernetesAgent = require("./kubernetes.agent");
 const gitAgent = require("./github.agent");
-
 const awsAgent = require("./aws.agent");
 
-const route = async (message) => {
 
-    const agent = await llm.chat(routerPrompt, message);
+const agents = {
+    [AGENTS.DOCKER]: dockerAgent,
+    [AGENTS.KUBERNETES]: kubernetesAgent,
+    [AGENTS.GIT]: gitAgent,
+    [AGENTS.AWS]: awsAgent,
+};
+
+const route = async (message) => {
+    const agent = (await llm.chat(routerPrompt, message))
+        .trim()
+        .toUpperCase();
 
     logger.info("Selected Agent:", agent);
 
-    switch (agent.trim().toLowerCase()) {
-
-        case "docker":
-            return dockerAgent.run(message);
-
-        case "kubernetes":
-            return kubernetesAgent.run(message);
-
-        case "git":
-            return gitAgent.run(message);
-
-        case "linux":
-            return linuxAgent.run(message);
-
-        case "aws":
-            return awsAgent.run(message);
-
-        default:
-            return {
-                agent: "Unknown",
-                success: false,
-                reply: "I don't know which agent should handle this request."
-            };
+    if (agent === AGENTS.DOCKER) {
+        return dockerAgent.run(message);
     }
+
+    if (agent === AGENTS.KUBERNETES) {
+        return kubernetesAgent.run(message);
+    }
+
+    if (agent === AGENTS.GIT) {
+        return gitAgent.run(message);
+    }
+
+    if (agent === AGENTS.LINUX) {
+        return linuxAgent.run(message);
+    }
+
+    if (agent === AGENTS.AWS) {
+        return awsAgent.run(message);
+    }
+
+    return {
+        agent: "Unknown",
+        success: false,
+        reply: "I don't know which agent should handle this request."
+    };
 };
 
 module.exports = {
