@@ -1,57 +1,23 @@
-const llm = require("../services/groq.service");
-const logger = require("../utils/logger");
-
-const routerPrompt = require("../prompts/router.prompt");
-
-const { AGENTS } = require("../config/constants");
-
-const dockerAgent = require("./docker.agent");
-const kubernetesAgent = require("./kubernetes.agent");
-const gitAgent = require("./github.agent");
-const awsAgent = require("./aws.agent");
-
-
-const agents = {
-    [AGENTS.DOCKER]: dockerAgent,
-    [AGENTS.KUBERNETES]: kubernetesAgent,
-    [AGENTS.GIT]: gitAgent,
-    [AGENTS.AWS]: awsAgent,
-};
-
-const route = async (message) => {
-    const agent = (await llm.chat(routerPrompt, message))
-        .trim()
-        .toUpperCase();
-
-    logger.info("Selected Agent:", agent);
-
-    if (agent === AGENTS.DOCKER) {
-        return dockerAgent.run(message);
-    }
-
-    if (agent === AGENTS.KUBERNETES) {
-        return kubernetesAgent.run(message);
-    }
-
-    if (agent === AGENTS.GIT) {
-        return gitAgent.run(message);
-    }
-
-    if (agent === AGENTS.LINUX) {
-        return linuxAgent.run(message);
-    }
-
-    if (agent === AGENTS.AWS) {
-        return awsAgent.run(message);
-    }
-
-    return {
-        agent: "Unknown",
-        success: false,
-        reply: "I don't know which agent should handle this request."
-    };
-};
-
-module.exports = {
-    route,
-};
+// Only these literal, argument-free checks can be scheduled. No generated shell.
+const catalog = [
+  ['Docker','docker ps','show running containers','list containers','show containers'],
+  ['Docker','docker images','list docker images','show images'],
+  ['Git','git status --short','git status','show git status','working tree'],
+  ['Git','git log -5 --oneline','git log','recent commits','show recent commits'],
+  ['Git','git branch --show-current','current branch','show current branch'],
+  ['Kubernetes','kubectl get pods','show pods','list pods','get pods'],
+  ['Kubernetes','kubectl get nodes','list nodes','show nodes'],
+  ['Kubernetes','kubectl get services','list services','show services'],
+  ['Kubernetes','kubectl get deployments','show deployments','list deployments'],
+  ['AWS','aws s3 ls','list s3 buckets','show s3 buckets'],
+  ['AWS','aws ec2 describe-instances --query Reservations[].Instances[].State.Name --output text','ec2 states','list ec2 states']
+];
+function checks(aws=false) {
+  return catalog.filter(([agent])=>aws || agent!=='AWS')
+    .map(([agent,command,...aliases])=>({agent,command,aliases}));
+}
+function plan(message,aws=false) {
+  const key=message.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]$/,'');
+  return checks(aws).find(item=>item.command.toLowerCase()===key || item.aliases.includes(key));
+}
+module.exports={checks,plan};

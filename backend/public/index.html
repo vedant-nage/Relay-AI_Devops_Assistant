@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="session" content="__SESSION__"><title>DevOps Assistant</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><header><b><span>›_</span> DevOps Assistant</b><small>● &nbsp; LOCAL WORKSPACE</small></header>
+<main><section><h1>Incident desk</h1><p>Inspect your environment or troubleshoot logs locally.</p>
+<nav><button id="checks" aria-pressed="true">Run a check</button><button id="diagnose" aria-pressed="false">Diagnose logs</button></nav>
+<article id="checkPanel"><label for="message">Choose a read-only check</label><div id="choices"></div>
+<form id="form"><input id="message" placeholder="Try “show git status”" required maxlength="2000"><button>Preview</button></form>
+<p id="mode"></p><pre id="command" hidden></pre><button hidden id="approve">Approve and run</button><pre hidden id="output"></pre></article>
+<article id="logPanel" hidden><label for="logs">Log excerpt</label><textarea id="logs" maxlength="64000" placeholder="Paste error messages here…"></textarea>
+<button id="analyze">Analyze locally</button> <button class="soft" id="sample">Load example</button>
+<div id="results"></div><div hidden id="review"><h3 id="caption"></h3><pre id="excerpt"></pre>
+<p>Check for private data before sharing. Edit the original logs and analyze again to change this excerpt.</p>
+<button id="explain"></button><pre id="answer" hidden></pre></div></article><p role="alert" id="error"></p></section>
+<aside><article><small>AI USAGE · THIS SESSION</small><h2 id="provider"></h2><div id="meter"><div id="fill"></div></div><p id="calls"></p><div id="tokens"></div></article>
+<article><small>RECENT ACTIVITY</small><div id="events"></div></article></aside></main></body></html>
