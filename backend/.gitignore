@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.vault-key
+.env
+.env.*
+workspace.db*
+Relay-preview.html

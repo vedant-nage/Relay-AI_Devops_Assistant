@@ -1,0 +1,134 @@
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const uuid = crypto.randomUUID;
+const hash = (s) => crypto.createHash("sha256").update(s).digest("hex");
+async function database(env) {
+  let key = env.VAULT_KEY;
+  if (!key) {
+    if (env.MONGO_URL || env.PUBLIC_ORIGIN)
+      throw Error("Set VAULT_KEY to 32 random bytes in hex");
+    if (env.MEMORY === "true") key = crypto.randomBytes(32).toString("hex");
+    else {
+      if (!fs.existsSync(".vault-key"))
+        fs.writeFileSync(".vault-key", crypto.randomBytes(32).toString("hex"), {
+          mode: 0o600,
+          flag: "wx",
+        });
+      key = fs.readFileSync(".vault-key", "utf8").trim();
+    }
+  }
+  if (!/^[a-f0-9]{64}$/i.test(key)) throw Error("Invalid vault key");
+  const k = Buffer.from(key, "hex");
+  function seal(v, aad) {
+    const iv = crypto.randomBytes(12),
+      c = crypto.createCipheriv("aes-256-gcm", k, iv);
+    c.setAAD(Buffer.from(aad));
+    return Buffer.concat([
+      iv,
+      c.update(JSON.stringify(v)),
+      c.final(),
+      c.getAuthTag(),
+    ]).toString("base64");
+  }
+  function open(s, aad) {
+    const b = Buffer.from(s, "base64"),
+      c = crypto.createDecipheriv("aes-256-gcm", k, b.subarray(0, 12));
+    c.setAAD(Buffer.from(aad));
+    c.setAuthTag(b.subarray(-16));
+    return JSON.parse(
+      Buffer.concat([c.update(b.subarray(12, -16)), c.final()]).toString(),
+    );
+  }
+  let insert, read, list, take, replace, close;
+  if (env.MONGO_URL) {
+    const { MongoClient } = require("mongodb"),
+      client = await new MongoClient(env.MONGO_URL).connect();
+    const col = client.db().collection("workspace");
+    await col.createIndex({ owner: 1, type: 1, time: -1 });
+    await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
+    insert = (x) => col.insertOne(x);
+    read = (q) => col.findOne(q);
+    list = (owner, type, n) =>
+      col.find({ owner, type }).sort({ time: -1 }).limit(n).toArray();
+    take = (q) => col.findOneAndDelete(q);
+    replace = async (q, x) => (await col.replaceOne(q, x)).matchedCount;
+    close = () => client.close();
+  } else {
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(
+      env.MEMORY === "true" ? ":memory:" : "workspace.db",
+    );
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,owner TEXT,type TEXT,time INTEGER,doc TEXT);CREATE INDEX IF NOT EXISTS docs_by_user ON docs(owner,type,time)",
+    );
+    function purge() {
+      db.exec(
+        "DELETE FROM docs WHERE json_extract(doc,'$.expireAt') IS NOT NULL AND json_extract(doc,'$.expireAt') < strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+      );
+    }
+    purge();
+    const cleaner = setInterval(purge, 3600000);
+    cleaner.unref();
+    const unpack = (x) => x && JSON.parse(x.doc);
+    insert = (x) =>
+      db
+        .prepare("INSERT INTO docs VALUES(?,?,?,?,?)")
+        .run(x._id, x.owner, x.type, x.time, JSON.stringify(x));
+    read = (q) =>
+      unpack(
+        db
+          .prepare("SELECT doc FROM docs WHERE id=? AND owner=? AND type=?")
+          .get(q._id, q.owner, q.type),
+      );
+    list = (owner, type, n) =>
+      db
+        .prepare(
+          "SELECT doc FROM docs WHERE owner=? AND type=? ORDER BY time DESC,rowid DESC LIMIT ?",
+        )
+        .all(owner, type, n)
+        .map(unpack);
+    take = (q) =>
+      unpack(
+        db
+          .prepare(
+            "DELETE FROM docs WHERE id=? AND owner=? AND type=? RETURNING doc",
+          )
+          .get(q._id, q.owner, q.type),
+      );
+    replace = (q, x) =>
+      db
+        .prepare(
+          "UPDATE docs SET doc=? WHERE id=? AND owner=? AND type=? AND json_extract(doc,'$.rev')=?",
+        )
+        .run(JSON.stringify(x), q._id, q.owner, q.type, q.rev).changes;
+    close = () => {
+      clearInterval(cleaner);
+      db.close();
+    };
+  }
+  const scope = (owner) => ({
+    add: async (type, data, id = uuid(), ttl = 0) => {
+      const row = {
+        ...data,
+        _id: id,
+        owner,
+        type,
+        time: Date.now(),
+        rev: uuid(),
+      };
+      if (ttl) row.expireAt = new Date(row.time + ttl);
+      await insert(row);
+      return row;
+    },
+    get: (type, id) => read({ _id: id, owner, type }),
+    all: (type, n = 80) => list(owner, type, n),
+    remove: (type, id) => take({ _id: id, owner, type }),
+    update: (row, patch) =>
+      replace(
+        { _id: row._id, owner, type: row.type, rev: row.rev },
+        { ...row, ...patch, rev: uuid() },
+      ),
+  });
+  return { scope, seal, open, close };
+}
+module.exports = { database, hash, uuid };

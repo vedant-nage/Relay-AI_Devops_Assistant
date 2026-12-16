@@ -1,0 +1,1088 @@
+import { Monitoring, Resources } from "./Operations";
+import Assistant from "./Assistant";
+import React, { useState as state, useEffect as effect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutGrid,
+  MessageSquareText,
+  Cable,
+  ListChecks,
+  History,
+  ChevronRight,
+  Plus,
+  ArrowUp,
+  ArrowRight,
+  Cloud,
+  Layers,
+  Boxes,
+  AlertTriangle,
+  LogOut,
+  RefreshCw,
+  X,
+  Check,
+  Menu,
+  ShieldCheck,
+  Activity,
+  Clock,
+  Server,
+  Container,
+  CircleDot,
+  Settings2,
+  Terminal,
+  ArrowUpRight,
+  Radio,
+  ChevronDown,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "@fontsource/ibm-plex-mono/400.css";
+import "./style.css";
+async function api(path, data, method) {
+  if (window.relayPreview) return window.relayPreview(path, data, method);
+  const res = await fetch("/api/" + path, {
+    method: method || (data ? "POST" : "GET"),
+    headers: { "X-Copilot": "web", "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const result = await res.json();
+  if (!res.ok) {
+    if (res.status === 401 && path.indexOf("/login") < 0) location.reload();
+    throw Error(result.error || "Try again in a moment.");
+  }
+  return result;
+}
+const names = [
+  "Overview",
+  "AI Assistant",
+  "Monitoring",
+  "Docker",
+  "Kubernetes",
+  "Connections",
+  "Approvals",
+  "Activity",
+  "Settings",
+];
+const icons = [
+  LayoutGrid,
+  MessageSquareText,
+  Activity,
+  Container,
+  Boxes,
+  Cable,
+  ListChecks,
+  History,
+  Settings2,
+];
+const clock = (n) =>
+  new Date(n).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const kinds = ["Docker", "Kubernetes", "AWS"];
+function Mark() {
+  return (
+    <div className="brand">
+      <svg
+        width="29"
+        height="30"
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+      >
+        <path d="M3 12L16 5l13 7M3 19l13-7 13 7M3 26l13-7 13 7" />
+      </svg>
+      Relay
+    </div>
+  );
+}
+function Badge({ kind }) {
+  const Icon =
+    { Docker: Container, Kubernetes: Boxes, AWS: Cloud }[kind] || Layers;
+  return (
+    <span className={"badge " + kind}>
+      <Icon size={21} />
+    </span>
+  );
+}
+function Network() {
+  return (
+    <svg viewBox="0 0 440 280" className="network" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="44" height="24" patternUnits="userSpaceOnUse">
+          <path
+            d="M0 12L22 0 44 12 22 24Z"
+            stroke="#b6e8ce"
+            strokeOpacity=".12"
+            fill="none"
+          />
+        </pattern>
+      </defs>
+      <rect width="440" height="280" fill="url(#grid)" />
+      <g stroke="#9df4c9" fill="none" strokeWidth="1.5">
+        <path d="M0 156l88-48 132 72 132-72 88 48M220 180v96m-132-168V48m264 60V48" />
+        <circle cx="220" cy="252" r="5" fill="#a0ffce" />
+      </g>
+      {[
+        [88, 96, 0],
+        [352, 96, 0],
+        [220, 176, 1],
+      ].map(([x, y, b]) => (
+        <g
+          key={x}
+          transform={
+            "translate(" + x + " " + y + ") scale(" + (b ? 1.5 : 1) + ")"
+          }
+        >
+          {[0, -16, -32].map((d, i) => (
+            <g
+              key={i}
+              transform={"translate(0 " + d + ")"}
+              stroke="#97e5bd"
+              strokeLinejoin="round"
+            >
+              <path d="M-46 0L0 25 46 0v13L0 38l-46-25Z" fill="#153d37" />
+              <path d="M0 25v13l46-25V0Z" fill="#245549" />
+              <path
+                d="M-46 0L0-25 46 0 0 25Z"
+                fill={i === 2 && b ? "#a3f5cb" : "#2a6251"}
+              />
+              <path d="M-38 9l8 4" strokeWidth="3" />
+            </g>
+          ))}
+        </g>
+      ))}
+    </svg>
+  );
+}
+function Login({ session, onLogin }) {
+  const [mode, set] = state("login"),
+    [err, error] = state(""),
+    [busy, wait] = state(false);
+  async function submit(action, data) {
+    wait(true);
+    error("");
+    try {
+      onLogin(await api("auth/" + action, data));
+    } catch (e) {
+      error(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="login">
+      <div className="pitch">
+        <Mark />
+        <div>
+          <small>INFRASTRUCTURE OPERATIONS</small>
+          <h1>
+            One place to ask
+            <br />
+            what went wrong.
+          </h1>
+          <p>
+            Follow the evidence across your containers, clusters and cloud.
+            Review every change before it runs.
+          </p>
+        </div>
+        <Network />
+        <div className="row">
+          Docker <i /> Kubernetes <i /> AWS
+        </div>
+      </div>
+      <main>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(mode, Object.fromEntries(new FormData(e.target)));
+          }}
+        >
+          <div className="onlymobile">
+            <Mark />
+          </div>
+          <h1>{mode === "login" ? "Welcome back" : "Create your workspace"}</h1>
+          <p>
+            {mode === "login"
+              ? "Sign in to your infrastructure workspace."
+              : "Start by connecting one environment."}
+          </p>
+          <label>
+            Email
+            <input
+              type="email"
+              required
+              name="email"
+              placeholder="you@company.com"
+            />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              minLength="10"
+              required
+              placeholder="At least 10 characters"
+            />
+          </label>
+          {session.invite && mode === "register" && (
+            <label>
+              Invitation code
+              <input name="invite" required />
+            </label>
+          )}
+          <button disabled={busy} className="primary">
+            {mode === "login" ? "Sign in" : "Create account"} <ArrowRight />
+          </button>
+          {session.demo && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => submit("demo", {})}
+            >
+              Explore demo workspace
+            </button>
+          )}
+          <div className="err">{err}</div>
+          <button
+            className="plain"
+            type="button"
+            onClick={() => {
+              set(mode === "login" ? "register" : "login");
+              error("");
+            }}
+          >
+            {mode === "login"
+              ? "New here? Create an account"
+              : "Already registered? Sign in"}
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}
+const fields = {
+  Docker: ["endpoint", "ca", "cert", "key"],
+  Kubernetes: ["endpoint", "namespace", "token", "ca"],
+  AWS: ["region", "accessKeyId", "secretAccessKey", "sessionToken"],
+};
+const labels = {
+  endpoint: "HTTPS endpoint",
+  ca: "CA certificate (PEM)",
+  cert: "Client certificate (PEM)",
+  key: "Client private key (PEM)",
+  token: "Scoped bearer token",
+  namespace: "Namespace",
+  region: "Region",
+  accessKeyId: "Access key ID",
+  secretAccessKey: "Secret access key",
+  sessionToken: "Session token (optional)",
+};
+function Connect({ edit, close, save, busy, err }) {
+  const [kind, choose] = state(edit.kind || "Docker");
+  return (
+    <div className="shade">
+      <form
+        className="modal"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const { name, writable, ...credentials } = Object.fromEntries(
+            new FormData(e.target),
+          );
+          save({ id: edit._id, name, kind, credentials, writable: !!writable });
+        }}
+      >
+        <div className="row between">
+          <h2>{edit._id ? "Replace credentials" : "Connect infrastructure"}</h2>
+          <button type="button" className="plain" onClick={close}>
+            <X />
+          </button>
+        </div>
+        {!edit._id && (
+          <div className="row types">
+            {kinds.map((k) => (
+              <button
+                type="button"
+                key={k}
+                className={kind === k ? "active" : ""}
+                onClick={() => choose(k)}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
+        <label>
+          Connection name
+          <input
+            required
+            maxLength="49"
+            name="name"
+            defaultValue={edit.name}
+            placeholder="e.g. Staging"
+          />
+        </label>
+        <p>
+          {kind === "AWS"
+            ? "Use scoped AWS credentials with EC2 read access. Temporary credentials also need a session token."
+            : "Use a reachable HTTPS endpoint enabled by your server administrator."}
+        </p>
+        <div key={kind}>
+          {fields[kind].map((f) => (
+            <label key={f}>
+              {labels[f]}
+              {kind === "Kubernetes" && f === "ca" ? " (optional)" : ""}
+              {["ca", "key", "cert"].includes(f) ? (
+                <textarea
+                  rows="2"
+                  autoComplete="off"
+                  name={f}
+                  required={kind === "Docker"}
+                />
+              ) : (
+                <input
+                  required={f !== "sessionToken"}
+                  type={/token|key/i.test(f) ? "password" : "text"}
+                  placeholder={
+                    f === "endpoint"
+                      ? "https://host:port"
+                      : f === "region"
+                        ? "ap-south-1"
+                        : ""
+                  }
+                  autoComplete="off"
+                  name={f}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+        {kind !== "AWS" && (
+          <label className="row">
+            <input
+              type="checkbox"
+              name="writable"
+              defaultChecked={edit.writable}
+            />{" "}
+            Allow approved{" "}
+            {kind === "Docker" ? "container restarts" : "deployment scaling"}
+          </label>
+        )}
+        <div className="err">{err}</div>
+        <button disabled={busy} className="primary">
+          Test and save <ArrowRight />
+        </button>
+      </form>
+    </div>
+  );
+}
+function Desk({ user }) {
+  const [data, set] = state({
+      links: [],
+      chat: [],
+      actions: [],
+      history: [],
+      usage: {},
+    }),
+    [page, go] = state("Overview"),
+    [selected, pick] = state(""),
+    [snap, update] = state({}),
+    [error, fail] = state(""),
+    [busy, wait] = state(false),
+    [menu, toggle] = state(false),
+    [edit, modal] = state(null),
+    [filter, filterBy] = state(""),
+    [notice, notify] = state(""),
+    [loading, load] = state(true);
+  const [initial, setInitial] = state(null),
+    [live, trace] = state(null);
+  const epoch = useRef(0);
+  const { links, chat, actions, history, usage } = data;
+  const [thread, setThread] = state("main");
+  const link = links.find((l) => l._id === selected) || links[0];
+  async function refresh(full = true) {
+    const seq = ++epoch.current;
+    const d = await api("state");
+    if (seq !== epoch.current) return;
+    set(d);
+    if (full) {
+      const pairs = await Promise.all(
+        d.links.map(async (l) => {
+          try {
+            return [l._id, await api("links/" + l._id)];
+          } catch (e) {
+            return [l._id, { error: e.message }];
+          }
+        }),
+      );
+      if (seq === epoch.current) update(Object.fromEntries(pairs));
+    }
+    load(false);
+  }
+  async function work(fn, full = true) {
+    wait(true);
+    fail("");
+    notify("");
+    try {
+      await fn();
+    } catch (e) {
+      fail(e.message);
+    }
+    try {
+      await refresh(full);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  effect(() => {
+    refresh().catch((e) => {
+      fail(e.message);
+      load(false);
+    });
+  }, []);
+  effect(() => {
+    const timer = setInterval(() => {
+      if (!busy && !document.hidden)
+        refresh(
+          [
+            "Overview",
+            "Connections",
+            "Monitoring",
+            "Docker",
+            "Kubernetes",
+          ].includes(page),
+        ).catch((e) => fail(e.message));
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [busy, page]);
+  function nav(p) {
+    if (p === "Monitoring") setInitial(null);
+    trace(null);
+    go(p);
+    toggle(false);
+    fail("");
+    notify("");
+    filterBy("");
+  }
+  async function runWithTrace(path, body) {
+    const runId = crypto.randomUUID();
+    let finished = false;
+    const poll = async () => {
+      try {
+        const v = await api("runs/" + runId);
+        if (!finished) trace(v.trace);
+      } catch {}
+    };
+    trace([]);
+    const timer = window.relayPreview ? null : setInterval(poll, 450);
+    try {
+      const value = await api(path, { ...body, runId });
+      trace(null);
+      return value;
+    } catch (e) {
+      if (!window.relayPreview) await poll();
+      throw e;
+    } finally {
+      finished = true;
+      clearInterval(timer);
+    }
+  }
+  function ask(
+    l,
+    q,
+    assist = false,
+    contextId,
+    threadId = crypto.randomUUID(),
+  ) {
+    pick(l._id);
+    setThread(threadId);
+    nav("AI Assistant");
+    work(
+      () =>
+        runWithTrace("chat", {
+          id: l._id,
+          message: q,
+          assist,
+          contextId,
+          thread: threadId,
+        }),
+      assist !== "answer",
+    );
+  }
+  function review(a, decision) {
+    work(async () => {
+      const result = await runWithTrace("actions/" + a._id, { decision });
+      notify(result.text);
+    });
+  }
+  function connect(e = {}) {
+    if (user.demo) {
+      notify(
+        window.relayPreview
+          ? "This offline preview uses simulated connections. Run the full app to connect infrastructure."
+          : "Sign out of the demo and create an account to connect your own resources.",
+      );
+      return;
+    }
+    fail("");
+    modal(e);
+  }
+  const add = window.relayPreview ? null : (
+    <button className="primary" onClick={() => connect()}>
+      <Plus />
+      Connect
+    </button>
+  );
+  const rows = links.flatMap((l) =>
+    (snap[l._id]?.rows || []).map((r) => ({ ...r, l })),
+  );
+  const problems = rows.filter((r) => r.issue);
+  const online = links.filter((l) => snap[l._id]?.rows);
+  const approvals = actions.filter((a) => a.until > Date.now());
+  function approval(a) {
+    return (
+      <div className="approval" key={a._id}>
+        <small>
+          {a.name} · expires {clock(a.until)}
+        </small>
+        <h3>{a.title}</h3>
+        <p>
+          {a.replicas
+            ? "This changes capacity and may affect cost."
+            : "Running requests may be interrupted."}{" "}
+          {user.demo ? "Simulated change only." : ""}
+        </p>
+        <div className="row">
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => review(a, "approve")}
+          >
+            Approve and verify
+          </button>
+          <button disabled={busy} onClick={() => review(a, "reject")}>
+            Reject
+          </button>
+        </div>
+      </div>
+    );
+  }
+  function activity(items) {
+    return items.length ? (
+      items.map((a) => (
+        <div className="event" key={a._id}>
+          <Clock />
+          <div>
+            <strong>{a.action}</strong>
+            <p>
+              {a.label} {a.detail ? " · " + a.detail : ""}
+            </p>
+          </div>
+          <time>
+            {new Date(a.time).toLocaleDateString()} · {clock(a.time)}
+          </time>
+        </div>
+      ))
+    ) : (
+      <p>Checks and decisions will appear here.</p>
+    );
+  }
+  const disconnected = (
+    <div className="empty">
+      <Cable />
+      <h2>Connect your first environment</h2>
+      <p>
+        Choose Docker, Kubernetes or AWS to see live resources and ask
+        questions.
+      </p>
+      {add}
+    </div>
+  );
+  return (
+    <div className="shell">
+      {menu && <div className="cover" onClick={() => toggle(false)} />}
+      <aside className={menu ? "shown" : ""}>
+        <Mark />
+        <div className="workspace">
+          <div className="avatar">
+            {user.demo ? "D" : user.name[0].toUpperCase()}
+          </div>
+          <div>
+            <b>{user.demo ? "Demo workspace" : "My workspace"}</b>
+            <span>{user.demo ? "Simulated data" : user.name}</span>
+          </div>
+        </div>
+        <small>WORKSPACE</small>
+        {names.map((p, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={p}
+              className={page === p ? "chosen" : ""}
+              onClick={() => nav(p)}
+            >
+              <Icon />
+              {p}
+              {p === "Approvals" && approvals.length > 0 && (
+                <em>{approvals.length}</em>
+              )}
+            </button>
+          );
+        })}
+        <small>ENVIRONMENTS</small>
+        {links.map((l) => (
+          <button
+            key={l._id}
+            onClick={() => {
+              nav("Overview");
+              filterBy(l._id);
+              pick(l._id);
+            }}
+          >
+            <i className={snap[l._id]?.rows ? "green" : "gray"} />
+            <span>{l.name}</span>
+          </button>
+        ))}
+        {!links.length && (
+          <button onClick={() => connect()}>
+            <Plus />
+            Add connection
+          </button>
+        )}
+        <div className="grow" />
+        <div className="usage">
+          <div className="row">
+            <Activity />
+            {usage.provider === "off" ? "Local analysis" : usage.provider}
+          </div>
+          <span>
+            {usage.calls || 0} model calls · {usage.hits || 0} cached
+          </span>
+        </div>
+        <button
+          onClick={async () => {
+            await api("logout", {});
+            location.reload();
+          }}
+        >
+          <LogOut />
+          {window.relayPreview
+            ? "Reset demo"
+            : user.demo
+              ? "Exit demo"
+              : "Sign out"}
+        </button>
+      </aside>
+      <main>
+        <header>
+          <button className="onlymobile" onClick={() => toggle(true)}>
+            <Menu />
+          </button>
+          <span>Workspace</span>
+          <ChevronRight />
+          {page}
+          <div className="grow" />
+          {user.demo && <span className="pill demo">Demo data</span>}
+          <button
+            className="plain"
+            disabled={busy}
+            title="Refresh"
+            onClick={() => work(async () => {})}
+          >
+            <RefreshCw className={busy ? "spin" : ""} />
+          </button>
+        </header>
+        <div className="content">
+          <div className="row between top">
+            <h1>{page === "Overview" ? "Infrastructure" : page}</h1>
+            {page === "Overview" && (
+              <button className="primary" onClick={() => nav("AI Assistant")}>
+                <MessageSquareText />
+                Ask assistant
+              </button>
+            )}
+            {page === "Connections" && add}
+          </div>
+          {error && !edit && (
+            <p className="err" role="alert">
+              {error}
+            </p>
+          )}
+          {notice && <p className="notice">{notice}</p>}
+          {loading ? (
+            <p>Loading workspace…</p>
+          ) : (
+            <>
+              {page === "Monitoring" &&
+                (links.length ? (
+                  <Monitoring {...{ links, snap, api, ask, initial }} />
+                ) : (
+                  disconnected
+                ))}
+              {["Docker", "Kubernetes"].includes(page) && (
+                <Resources
+                  key={page}
+                  kind={page}
+                  {...{ links, api, snap, ask, busy, connect }}
+                  monitor={(l, r) => {
+                    nav("Monitoring");
+                    setInitial({ link: l._id, id: r.id });
+                  }}
+                />
+              )}
+              {page === "Overview" &&
+                (links.length ? (
+                  <>
+                    <div className="row subtitle">
+                      <Radio /> {online.length} of {links.length} connected{" "}
+                      <i /> {rows.length} resources <i /> {problems.length}{" "}
+                      {problems.length === 1 ? "needs" : "need"} attention
+                    </div>
+                    <div className="cards">
+                      {links.map((l) => {
+                        const env = snap[l._id],
+                          items = env?.rows || [],
+                          bad = items.filter((r) => r.issue).length;
+                        return (
+                          <button
+                            key={l._id}
+                            className={
+                              "card " + (filter === l._id ? "active" : "")
+                            }
+                            onClick={() =>
+                              filterBy(filter === l._id ? "" : l._id)
+                            }
+                          >
+                            <div className="row">
+                              <Badge kind={l.kind} />
+                              <div>
+                                <b>{l.name}</b>
+                                <div className="muted">{l.kind}</div>
+                              </div>
+                              <ArrowUpRight className="last" />
+                            </div>
+                            {env?.rows ? (
+                              <>
+                                <div className="row metric">
+                                  <strong>{items.length}</strong>{" "}
+                                  {l.kind === "Docker"
+                                    ? "containers"
+                                    : l.kind === "AWS"
+                                      ? "EC2 instances"
+                                      : "workloads"}
+                                </div>
+                                <div className="segments">
+                                  {items.slice(0, 40).map((r) => (
+                                    <div
+                                      key={r.id}
+                                      title={r.name}
+                                      className={
+                                        r.issue
+                                          ? "bad"
+                                          : /stopped|exited|terminated/i.test(
+                                                r.state,
+                                              )
+                                            ? "idle"
+                                            : ""
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                                <div className="row between caption">
+                                  <span className={bad ? "warning" : ""}>
+                                    {bad
+                                      ? bad +
+                                        (bad === 1
+                                          ? " needs attention"
+                                          : " need attention")
+                                      : "No alerts"}
+                                  </span>
+                                  {clock(env.at)}
+                                </div>
+                              </>
+                            ) : (
+                              <p>
+                                {env?.error ? "Connection failed" : "Checking…"}
+                              </p>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="panel">
+                      <div className="row between">
+                        <h2>Needs attention</h2>
+                        <span className="pill">{problems.length}</span>
+                      </div>
+                      {problems.length ? (
+                        problems.map((r) => (
+                          <div key={r.l._id + r.id} className="issue row">
+                            <AlertTriangle />
+                            <div>
+                              <b>{r.name}</b>
+                              <p>
+                                {r.l.name} · {r.state} · {r.detail}
+                              </p>
+                            </div>
+                            <button
+                              className="last"
+                              disabled={busy}
+                              onClick={() => ask(r.l, "Investigate " + r.name)}
+                            >
+                              Investigate <ArrowRight />
+                            </button>
+                          </div>
+                        ))
+                      ) : (
+                        <p>
+                          {online.length === links.length
+                            ? "No issues in the latest checks."
+                            : "Some environments could not be checked."}
+                        </p>
+                      )}
+                    </div>
+                    <div className="panel resources">
+                      <div className="row between">
+                        <h2>Resources</h2>
+                        <select
+                          aria-label="Filter environments"
+                          value={filter}
+                          onChange={(e) => filterBy(e.target.value)}
+                        >
+                          <option value="">All environments</option>
+                          {links.map((l) => (
+                            <option value={l._id} key={l._id}>
+                              {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="scroll">
+                        <table>
+                          <thead>
+                            <tr>
+                              {[
+                                "Name",
+                                "Type",
+                                "Environment",
+                                "State",
+                                "Details",
+                                "",
+                              ].map((k) => (
+                                <th key={k}>{k}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows
+                              .filter((r) => !filter || r.l._id === filter)
+                              .map((r) => (
+                                <tr key={r.l._id + r.id}>
+                                  <td>{r.name}</td>
+                                  <td>{r.type}</td>
+                                  <td>{r.l.name}</td>
+                                  <td>
+                                    <span
+                                      className={
+                                        "pill " + (r.issue ? "demo" : "")
+                                      }
+                                    >
+                                      {r.state}
+                                    </span>
+                                  </td>
+                                  <td>{r.detail}</td>
+                                  <td>
+                                    <button
+                                      className="plain"
+                                      disabled={busy}
+                                      aria-label={"Inspect " + r.name}
+                                      onClick={() =>
+                                        ask(r.l, "Inspect " + r.name)
+                                      }
+                                    >
+                                      <ArrowUpRight />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  disconnected
+                ))}
+              {page === "AI Assistant" &&
+                (link ? (
+                  <Assistant
+                    {...{
+                      links,
+                      link,
+                      thread,
+                      setThread,
+                      chat,
+                      usage,
+                      busy,
+                      ask,
+                      approval,
+                      approvals,
+                      live,
+                    }}
+                    select={(id) => {
+                      trace(null);
+                      pick(id);
+                    }}
+                    demo={user.demo}
+                  />
+                ) : (
+                  disconnected
+                ))}
+              {page === "Connections" &&
+                (links.length
+                  ? links.map((l) => (
+                      <div className="panel" key={l._id}>
+                        <div className="row">
+                          <Badge kind={l.kind} />
+                          <h2>{l.name}</h2>
+                          <span className="last pill">{l.kind}</span>
+                        </div>
+                        <p>
+                          {snap[l._id]?.error ||
+                            (snap[l._id]?.rows
+                              ? "Connected · " +
+                                snap[l._id].rows.length +
+                                " resources"
+                              : "Checking…")}{" "}
+                          ·{" "}
+                          {l.writable
+                            ? "Changes require approval"
+                            : "Read only"}
+                        </p>
+                        <div className="row wrap">
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              work(async () => {
+                                const r = await api("links/" + l._id);
+                                notify(
+                                  l.name +
+                                    " responded with " +
+                                    r.rows.length +
+                                    " resources.",
+                                );
+                              }, false)
+                            }
+                          >
+                            Test connection
+                          </button>
+                          {!user.demo && (
+                            <>
+                              <button onClick={() => connect(l)}>
+                                Replace credentials
+                              </button>
+                              <button
+                                className="danger"
+                                onClick={() => {
+                                  if (
+                                    confirm(
+                                      "Remove this connection? Existing history stays in your workspace.",
+                                    )
+                                  )
+                                    work(() =>
+                                      api("links/" + l._id, null, "DELETE"),
+                                    );
+                                }}
+                              >
+                                Disconnect
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  : disconnected)}
+              {page === "Approvals" && (
+                <div className="panel">
+                  {approvals.length ? (
+                    approvals.map(approval)
+                  ) : (
+                    <div className="empty">
+                      <ShieldCheck />
+                      <h2>Nothing awaiting approval</h2>
+                      <p>
+                        Propose a container restart or a replica change in
+                        Copilot. Requests expire after five minutes.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+              {page === "Activity" && (
+                <div className="panel">{activity(history)}</div>
+              )}
+              {page === "Settings" && (
+                <div className="panel">
+                  <h2>{user.name}</h2>
+                  <p>Model provider · {usage.provider}</p>
+                  <p>
+                    {usage.calls} of {usage.limit} calls this server session ·{" "}
+                    {usage.hits} cache hits
+                  </p>
+                  <p>
+                    {usage.inputTokens} input tokens · {usage.outputTokens}{" "}
+                    output tokens · {usage.unreported} unreported
+                  </p>
+                  <p>
+                    Local checks use no model tokens. Server settings control
+                    provider access. Cloud explanations require a separate
+                    confirmation.
+                  </p>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+      {edit && (
+        <Connect
+          busy={busy}
+          err={error}
+          edit={edit}
+          close={() => {
+            modal(null);
+            fail("");
+          }}
+          save={(payload) =>
+            work(async () => {
+              await api("links", payload);
+              modal(null);
+              notify("Connection verified and saved.");
+            })
+          }
+        />
+      )}
+    </div>
+  );
+}
+function App() {
+  const [session, set] = state(null);
+  effect(() => {
+    api("session")
+      .then(set)
+      .catch(() => set({ failed: true }));
+  }, []);
+  if (!session) return null;
+  if (session.failed)
+    return (
+      <p>Unable to open the workspace. Check the application URL and reload.</p>
+    );
+  return session.user ? (
+    <Desk user={session.user} />
+  ) : (
+    <Login session={session} onLogin={(user) => set({ ...session, user })} />
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

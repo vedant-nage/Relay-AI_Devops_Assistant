@@ -1,0 +1,300 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { createApp } = require("../src/app");
+const { createAI } = require("../src/explain");
+const { connect } = require("../src/tools");
+const { database } = require("../src/store");
+const { diagnose } = require("../src/diagnostics");
+async function fixture(t, modelFetch) {
+  let state = "restarting",
+    writes = 0;
+  const adapter = () => ({
+    async inventory() {
+      return [
+        {
+          id: "a1",
+          type: "Container",
+          name: "api",
+          state,
+          issue: state !== "running",
+          detail: "test",
+        },
+      ];
+    },
+    async inspect() {
+      return {
+        steps: ["check"],
+        evidence: "OOMKilled",
+        findings: [],
+        signal: "restart",
+      };
+    },
+    async change() {
+      writes++;
+      state = "running";
+    },
+  });
+  const app = await createApp(
+    {
+      MEMORY: "true",
+      ...(modelFetch ? { AI_PROVIDER: "ollama", OLLAMA_MODEL: "fixture" } : {}),
+    },
+    adapter,
+    modelFetch,
+  );
+  const srv = app.listen(0, "127.0.0.1");
+  await new Promise((r) => srv.once("listening", r));
+  t.after(() => {
+    srv.close();
+    app.locals.close();
+  });
+  function client() {
+    let cookie = "";
+    return async (path, body, code = 200, method, custom = {}) => {
+      const r = await fetch(
+        "http://127.0.0.1:" + srv.address().port + "/api/" + path,
+        {
+          headers: {
+            cookie,
+            "Content-Type": "application/json",
+            "X-Copilot": "web",
+            ...custom,
+          },
+          method: method || (body ? "POST" : "GET"),
+          body: body ? JSON.stringify(body) : undefined,
+        },
+      );
+      if (r.headers.has("set-cookie"))
+        cookie = r.headers.get("set-cookie").split(";")[0];
+      const out = await r.json();
+      assert.equal(r.status, code, JSON.stringify(out));
+      return out;
+    };
+  }
+  const a = client(),
+    b = client();
+  const account = { email: "one@example.org", password: "applepear999" };
+  await a("auth/register", account);
+  await b("auth/register", { ...account, email: "two@example.org" });
+  const entry = {
+    kind: "Docker",
+    name: "work",
+    credentials: { token: "fixture-private" },
+    writable: true,
+  };
+  const { id } = await a("links", entry);
+  return { a, b, id, account, entry, client, writes: () => writes };
+}
+test("session, isolation and logout", async (t) => {
+  const { a, b, id, client, account } = await fixture(t);
+  await client()("state", null, 401);
+  await a("state", null, 403, "GET", { Origin: "https://example.com" });
+  await b("links/" + id, null, 404);
+  await b("links/" + id, null, 404, "DELETE");
+  await b("chat", { id, message: "show running" }, 404);
+  assert.doesNotMatch(
+    JSON.stringify(await a("state")),
+    /fixture-private|secret/,
+  );
+  await a("logout", {});
+  await a("state", null, 401);
+  await a("auth/login", account);
+  assert.equal((await a("state")).links[0]._id, id);
+});
+test("inspection, contextual restart, owner approval, one-time use and verification", async (t) => {
+  const { a, b, id, writes } = await fixture(t);
+  await a("chat", { id, message: "Why is api restarting?" });
+  const { proposal } = await a("chat", { id, message: "restart it" });
+  assert.equal(writes(), 0);
+  await b("actions/" + proposal, { decision: "approve" }, 409);
+  const r = await a("actions/" + proposal, { decision: "approve" });
+  assert.match(r.text, /Verified/);
+  await a("actions/" + proposal, { decision: "approve" }, 409);
+  assert.equal(writes(), 1);
+  assert.equal((await b("state")).chat.length, 0);
+});
+test("reject and credential replacement invalidate proposals", async (t) => {
+  const { a, id, entry, writes } = await fixture(t);
+  const propose = () => a("chat", { id, message: "Restart api" });
+  const p = await propose();
+  await a("actions/" + p.proposal, { decision: "reject" });
+  await a("actions/" + p.proposal, { decision: "approve" }, 409);
+  const x = await propose();
+  await a("links", { ...entry, id, writable: false });
+  await a("actions/" + x.proposal, { decision: "approve" }, 409);
+  assert.equal((await propose()).proposal, undefined);
+  assert.equal(writes(), 0);
+});
+test("expired decision is refused", async (t) => {
+  const { a, id, writes } = await fixture(t);
+  const p = await a("chat", { id, message: "restart api" });
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 301000;
+    await a("actions/" + p.proposal, { decision: "approve" }, 409);
+  } finally {
+    Date.now = now;
+  }
+  assert.equal(writes(), 0);
+});
+test("demo has no live access and scales only after review", async (t) => {
+  const { client, writes } = await fixture(t);
+  const demo = client();
+  await demo("auth/demo", {});
+  await demo("links", {}, 403);
+  const id = (await demo("state")).links.find(
+    (x) => x.kind === "Kubernetes",
+  )._id;
+  const req = await demo("chat", { id, message: "Scale orders to 4" });
+  await demo("actions/" + req.proposal, { decision: "approve" });
+  assert.equal(
+    (await demo("links/" + id)).rows.find((x) => x.name === "orders").ready,
+    4,
+  );
+  assert.equal(writes(), 0);
+});
+test("encrypted credential is bound to its connection", async () => {
+  const db = await database({ MEMORY: "true" }),
+    secret = db.seal({ value: "sample" }, "A");
+  assert.equal(db.open(secret, "A").value, "sample");
+  assert.throws(() => db.open(secret, "B"));
+  db.close();
+});
+test("unapproved endpoints and missing credentials fail before connection", () => {
+  assert.throws(() =>
+    connect("Docker", { endpoint: "https://example.org" }, {}),
+  );
+  assert.throws(() =>
+    connect(
+      "Kubernetes",
+      { endpoint: "https://example.org" },
+      { KUBE_ORIGINS: "https://example.org" },
+    ),
+  );
+  assert.throws(() => connect("AWS", {}, {}));
+});
+test("model classification caches repeated requests and rejects unknown operations", async () => {
+  const ai = createAI(
+    { AI_PROVIDER: "ollama", OLLAMA_MODEL: "fixture", AI_CALL_LIMIT: "1" },
+    async () => ({
+      ok: true,
+      json: async () => ({
+        message: { content: "restart" },
+        eval_count: 3,
+        prompt_eval_count: 5,
+      }),
+    }),
+  );
+  assert.equal(await ai.route("Docker", "question"), "unknown");
+  await ai.route("Docker", "question");
+  assert.equal(ai.stats.hits, 1);
+  assert.equal(ai.stats.inputTokens, 5);
+  await assert.rejects(ai.explain("new"), /budget/);
+});
+test("local diagnosis trims evidence and masks common secrets", () => {
+  const report = diagnose("OOMKilled\nAuthorization: sample\nCrashLoopBackOff");
+  assert.equal(report.findings.length, 2);
+  assert.doesNotMatch(report.evidence, /sample/);
+});
+test("AI receives only reviewed evidence from this conversation", async (t) => {
+  const requests = [];
+  const { a, id, writes } = await fixture(t, async (url, opt) => {
+    requests.push(JSON.parse(opt.body).messages[1].content);
+    return {
+      ok: true,
+      json: async () => ({ message: { content: "Review memory limits." } }),
+    };
+  });
+  const first = await a("chat", {
+    id,
+    message: "inspect api",
+    thread: "initial",
+  });
+  assert.equal(requests.length, 0);
+  await a(
+    "chat",
+    {
+      id,
+      message: "Why?",
+      assist: "answer",
+      contextId: first._id,
+      thread: "other",
+    },
+    409,
+  );
+  const result = await a("chat", {
+    id,
+    message: "Why?",
+    assist: "answer",
+    contextId: first._id,
+    thread: "initial",
+  });
+  assert.equal(result.model, "ollama");
+  assert.match(requests[0], /OOMKilled/);
+  await a("chat", { id, message: "Why?", assist: "answer", thread: "other" });
+  assert.doesNotMatch(requests[1], /OOMKilled/);
+  const next = await a("chat", { id, message: "restart it", thread: "other" });
+  assert.equal(next.proposal, undefined);
+  assert.equal(writes(), 0);
+});
+test("execution records visible only to the signed-in owner", async (t) => {
+  const { a, b, id } = await fixture(t);
+  const v = await a("chat", { id, message: "inspect api", runId: "trace123" });
+  assert.ok(
+    v.trace.some(
+      (x) =>
+        x.operation === "Inspect api" &&
+        x.status === "Completed" &&
+        x.duration >= 0,
+    ),
+  );
+  assert.deepEqual((await a("runs/trace123")).trace, v.trace);
+  assert.deepEqual((await b("runs/trace123")).trace, []);
+  await b("metrics/" + id + "?minutes=15&resource=a1", null, 404);
+  await b("resources/" + id + "/Images", null, 404);
+});
+test("monitor and inventory fixture APIs distinguish unavailable metrics", async (t) => {
+  const { client } = await fixture(t);
+  const d = client();
+  await d("auth/demo", {});
+  const { links } = await d("state");
+  const k = links.find((l) => l.kind === "Kubernetes");
+  const { points } = await d(
+    "metrics/" + k._id + "?resource=worker-b68&minutes=15",
+  );
+  assert.equal(points.length, 16);
+  assert.equal(points[0].network, null);
+  assert.equal((await d("resources/" + k._id + "/Nodes")).items.length, 2);
+  await d("metrics/" + k._id + "?resource=worker-b68&minutes=0", null, 400);
+});
+test("telemetry conversions and missing or reset counters", () => {
+  const { dockerPoint, kubePoint, rates } = require("../src/metrics");
+  const pod = kubePoint({
+    containers: [
+      { usage: { cpu: "250m", memory: "1Gi" } },
+      { usage: { cpu: "50000000n", memory: "256Mi" } },
+    ],
+  });
+  assert.equal(pod.cpu, 30);
+  assert.equal(pod.memory, 1280);
+  const docker = dockerPoint({
+    cpu_stats: {
+      online_cpus: 2,
+      cpu_usage: { total_usage: 25 },
+      system_cpu_usage: 200,
+    },
+    precpu_stats: { cpu_usage: { total_usage: 5 }, system_cpu_usage: 100 },
+  });
+  assert.equal(docker.cpu, 40);
+  assert.equal(docker.memory, null);
+  const rows = rates([
+    { at: 0, bytes: 0 },
+    { at: 1000, bytes: 2048 },
+    { at: 2000, bytes: 100 },
+    { at: 500000, bytes: 10000 },
+  ]);
+  assert.deepEqual(
+    rows.map((x) => x.network),
+    [null, 2, null, null],
+  );
+});
