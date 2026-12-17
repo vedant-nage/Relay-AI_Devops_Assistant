@@ -54,3 +54,31 @@ This is a development build. Keep it on a trusted workstation until reviewed. Fo
 ## Existing checkout
 
 The companion patch targets commit 8bce029 of AI_Devops_Assistant. Run git apply --check Relay-assistant.patch from the repository root before applying with git apply Relay-assistant.patch. It replaces the earlier local dashboard entry points and tests, keeps the earlier disconnected modules on disk, and moves the active path to Express and React. Only the files in this edition are required to run. Git and Linux agents are absent from the active product. The standalone ZIP needs no patch.
+
+## Docker log analysis
+
+Open Docker → Containers → Manage. The panel reads the latest 60 lines on
+open and five seconds after each response until closed. It is a rolling
+snapshot, so high-volume logs can move out of view between reads. Demo
+connections use simulated data. No log history is stored by the panel.
+
+The analyzer checks explicit application errors against Docker Config.Env.
+Only the variable name and status are shown. A present variable may still
+have the wrong format. A Docker OOM kill takes priority, followed by
+configuration errors and known failure patterns. A restart loop alone is
+a symptom. Unknown failures have no inferred cause.
+
+## Source layout
+
+- src/app.js and src/server.js handle HTTP wiring and startup.
+- src/providers handles infrastructure connections and Docker log decoding.
+- src/diagnostics contains active rules and environment checks.
+- src/agents/investigate.js handles investigation requests.
+- src/monitoring handles metrics and execution traces.
+- src/storage contains persistence, and src/demo contains simulated data.
+- src/services/model.js handles optional model calls.
+- web contains the React client. scripts builds the offline preview.
+- tests contains service, diagnostic and local TLS fixture tests.
+
+The older provider-specific agent modules and public assets remain available
+for compatibility. The live analyzer does not use the older services/diagnostics.js.

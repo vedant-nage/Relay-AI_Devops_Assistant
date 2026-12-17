@@ -1,10 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createApp } = require("../src/app");
-const { createAI } = require("../src/explain");
-const { connect } = require("../src/tools");
-const { database } = require("../src/store");
-const { diagnose } = require("../src/diagnostics");
+const { createAI } = require("../src/services/model");
+const { connect } = require("../src/providers/providers");
+const { database } = require("../src/storage/store");
+const { diagnose } = require("../src/diagnostics/analyze");
 async function fixture(t, modelFetch) {
   let state = "restarting",
     writes = 0;
@@ -20,6 +20,12 @@ async function fixture(t, modelFetch) {
           detail: "test",
         },
       ];
+    },
+    async logAnalysis() {
+      return {
+        ...diagnose("DATABASE_URL is missing", []),
+        evidence: "private-value",
+      };
     },
     async inspect() {
       return {
@@ -268,7 +274,11 @@ test("monitor and inventory fixture APIs distinguish unavailable metrics", async
   await d("metrics/" + k._id + "?resource=worker-b68&minutes=0", null, 400);
 });
 test("telemetry conversions and missing or reset counters", () => {
-  const { dockerPoint, kubePoint, rates } = require("../src/metrics");
+  const {
+    dockerPoint,
+    kubePoint,
+    rates,
+  } = require("../src/monitoring/metrics");
   const pod = kubePoint({
     containers: [
       { usage: { cpu: "250m", memory: "1Gi" } },
@@ -297,4 +307,13 @@ test("telemetry conversions and missing or reset counters", () => {
     rows.map((x) => x.network),
     [null, 2, null, null],
   );
+});
+test("live analysis restricts inventory and strips raw evidence", async (t) => {
+  const { a, b, id } = await fixture(t);
+  const route = "log-analysis/" + id + "/";
+  await b(route + "a1", null, 404);
+  await a(route + "other", null, 404);
+  const result = await a(route + "a1");
+  assert.match(result.rootCause, /DATABASE_URL.*absent/);
+  assert.doesNotMatch(JSON.stringify(result), /private-value/);
 });

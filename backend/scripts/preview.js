@@ -1,7 +1,7 @@
 // Offline demonstration. Uses the same built React application and simulated agents.
-const { samples, simulated } = require("../src/demo");
-const { investigate } = require("../src/agents");
-const { redact } = require("../src/diagnostics");
+const { samples, simulated } = require("../src/demo/samples");
+const { investigate } = require("../src/agents/investigate");
+const { redact } = require("../src/diagnostics/analyze");
 const user = { demo: true, name: "Demo workspace" };
 const links = samples().map((c, i) => ({
   ...c,
@@ -43,13 +43,27 @@ window.relayPreview = async (path, body) => {
         unreported: 0,
       },
     });
+  if (op === "log-analysis") {
+    const report = await agent(link).inspect(
+      link.rows.find((r) => r.id === tab),
+    );
+    return {
+      demo: true,
+      at: Date.now(),
+      rootCause: report.rootCause,
+      signals: report.findings.map((f) => f.title),
+    };
+  }
   if (op === "resources")
-    return { items: require("../src/demo").sampleGroup(tab) };
+    return { items: require("../src/demo/samples").sampleGroup(tab) };
   if (op === "metrics") {
     const query = new URLSearchParams(path.split("?")[1]);
     const row = link.rows.find((r) => r.id === query.get("resource"));
     return {
-      points: require("../src/demo").sampleSeries(row, +query.get("minutes")),
+      points: require("../src/demo/samples").sampleSeries(
+        row,
+        +query.get("minutes"),
+      ),
       source: "Simulated telemetry",
     };
   }

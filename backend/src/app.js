@@ -1,17 +1,17 @@
-const { traceRun, step } = require("./trace");
-const { sampleSeries, sampleGroup } = require("./demo");
-const { rates } = require("./metrics");
+const { traceRun, step } = require("./monitoring/trace");
+const { sampleSeries, sampleGroup } = require("./demo/samples");
+const { rates } = require("./monitoring/metrics");
 const express = require("express");
 const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const { promisify } = require("node:util");
 const { randomBytes, timingSafeEqual, scrypt } = require("node:crypto");
-const { hash, uuid, database } = require("./store");
-const { connect, ensure } = require("./tools");
-const { samples, simulated } = require("./demo");
-const { investigate } = require("./agents");
-const { createAI } = require("./explain");
-const { redact } = require("./diagnostics");
+const { hash, uuid, database } = require("./storage/store");
+const { connect, ensure } = require("./providers/providers");
+const { samples, simulated } = require("./demo/samples");
+const { investigate } = require("./agents/investigate");
+const { createAI } = require("./services/model");
+const { redact } = require("./diagnostics/analyze");
 const passwordHash = async (p, s) =>
   (await promisify(scrypt)(p, s, 64)).toString("hex");
 const hours = 8 * 3600000;
@@ -250,6 +250,26 @@ async function createApp(
     );
     const items = req.user.demo ? sampleGroup(tab) : await agent.group(tab);
     res.json({ items });
+  });
+  app.get("/api/log-analysis/:id/:container", async (req, res) => {
+    const { link, agent } = await req.link(req.params.id);
+    ensure(link.kind === "Docker", "Docker connection required.");
+    const row = (await agent.inventory()).find(
+      (r) => r.id === req.params.container,
+    );
+    ensure(row, "Container unavailable.", 404);
+    const report = req.user.demo
+      ? await agent.inspect(row)
+      : await agent.logAnalysis(row);
+    // Emit only derived labels. No raw logs or environment values.
+    res
+      .set("Cache-Control", "no-store")
+      .json({
+        at: Date.now(),
+        demo: !!req.user.demo,
+        rootCause: report.rootCause,
+        signals: report.findings.map((f) => f.title),
+      });
   });
   app.get("/api/metrics/:id", async (req, res) => {
     const { link, agent } = await req.link(req.params.id);

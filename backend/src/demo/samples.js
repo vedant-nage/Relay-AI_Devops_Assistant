@@ -1,4 +1,4 @@
-const { diagnose } = require("./diagnostics");
+const { diagnose } = require("../diagnostics/analyze");
 function samples() {
   return [
     {

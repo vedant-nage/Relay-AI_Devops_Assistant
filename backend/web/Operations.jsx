@@ -1,3 +1,4 @@
+import LogAnalysis from "./LogAnalysis";
 import React, { useEffect, useState } from "react";
 import {
   Cpu,
@@ -516,6 +517,9 @@ export function Resources({
               {l.name} · {selected.type} · {selected.state}
             </p>
             <p>{selected.detail}</p>
+            {kind === "Docker" && selected.type === "Container" && (
+              <LogAnalysis key={l._id + selected.id} api={api} link={l._id} container={selected.id} />
+            )}
             {selected.image && <p>Image · {selected.image}</p>}
             {selected.ports && <p>Ports · {selected.ports}</p>}
             {selected.created && (

@@ -1,3 +1,4 @@
+const { environmentFindings } = require("./environment");
 const rules = [
   [
     /ImagePullBackOff|ErrImagePull|manifest unknown|pull access denied/i,
@@ -57,13 +58,13 @@ function redact(text) {
       "[private key removed]",
     )
     .replace(
-      /^.*(?:authorization|cookie|password|passwd|token|secret|api[-_ ]?key|bearer\s|AKIA[A-Z0-9]{16}|gh[pousr]_|gsk_|sk-[a-z0-9]{12}|:\/\/[^\s/]+@).*$/gim,
+      /^.*(?:[A-Z_][A-Z0-9_]*\s*=|authorization|cookie|password|passwd|token|secret|api[-_ ]?key|bearer\s|AKIA[A-Z0-9]{16}|gh[pousr]_|gsk_|sk-[a-z0-9]{12}|:\/\/[^\s/]+@).*$/gim,
       "[sensitive line removed]",
     )
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]+/gi, "[email]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]");
 }
-function diagnose(text) {
+function diagnose(text, entries) {
   const rows = [
     ...new Set(
       redact(text)
@@ -75,6 +76,9 @@ function diagnose(text) {
   const findings = rules
     .filter(([re]) => rows.some((s) => re.test(s)))
     .map(([, title, next]) => ({ title, next }));
+  findings.unshift(...environmentFindings(text, entries));
+  const rootCause =
+    findings.find((f) => f.title !== "Container restart loop")?.title || null;
   const relevant = rows.filter(
     (s) =>
       rules.some(([re]) => re.test(s)) ||
@@ -84,6 +88,6 @@ function diagnose(text) {
     .map((s) => s.slice(0, 240))
     .join("\n")
     .slice(0, 2400);
-  return { findings, evidence, originalChars: text.length };
+  return { rootCause, findings, evidence, originalChars: text.length };
 }
 module.exports = { diagnose, redact };

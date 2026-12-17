@@ -1,12 +1,13 @@
-const { step } = require("./trace");
-const { cloud, dockerPoint, kubePoint } = require("./metrics");
+const { decodeLogs, analyzeContainer } = require("./dockerLogs");
+const { step } = require("../monitoring/trace");
+const { cloud, dockerPoint, kubePoint } = require("../monitoring/metrics");
 const https = require("node:https");
-const { diagnose } = require("./diagnostics");
+const { diagnose } = require("../diagnostics/analyze");
 const { EC2Client, DescribeInstancesCommand } = require("@aws-sdk/client-ec2");
 const { S3Client, ListBucketsCommand } = require("@aws-sdk/client-s3");
 const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
 const enc = encodeURIComponent;
-const { ensure } = require("./ensure");
+const { ensure } = require("../utils/ensure");
 function validate(kind, c, env) {
   ensure(
     c && typeof c === "object" && !Array.isArray(c),
@@ -94,7 +95,9 @@ function transport(c, path, method, body, plain) {
         res.on("end", () => {
           if (res.statusCode < 200 || res.statusCode >= 300)
             return reject(Error("Provider status " + res.statusCode));
-          const text = Buffer.concat(chunks).toString();
+          const bytesRead = Buffer.concat(chunks);
+          if (plain === "buffer") return resolve(bytesRead);
+          const text = bytesRead.toString();
           try {
             resolve(plain ? text : text ? JSON.parse(text) : {});
           } catch (err) {
@@ -108,7 +111,22 @@ function transport(c, path, method, body, plain) {
   });
 }
 function docker(c) {
+  async function logs(path, info) {
+    const data = await call(
+      c,
+      path + "/logs?stdout=1&stderr=1&tail=60",
+      "GET",
+      null,
+      "buffer",
+    );
+    return decodeLogs(data, info.Config?.Tty);
+  }
   return {
+    async logAnalysis(r) {
+      const path = "/containers/" + enc(r.id);
+      const info = await call(c, path + "/json");
+      return analyzeContainer(info, await logs(path, info));
+    },
     metric: async (r) =>
       dockerPoint(
         await call(c, "/containers/" + enc(r.id) + "/stats?stream=false"),
@@ -195,13 +213,7 @@ function docker(c) {
       ]
         .filter(Boolean)
         .join(" · ");
-      const log = await call(
-        c,
-        path + "/logs?stdout=1&stderr=1&tail=60",
-        "GET",
-        null,
-        true,
-      ).catch(() => null);
+      const log = await logs(path, x).catch(() => null);
       return {
         steps: [
           "Inspected container state",
@@ -210,11 +222,7 @@ function docker(c) {
         ],
         signal:
           "Exit " + x.State.ExitCode + " · " + x.RestartCount + " restarts",
-        ...diagnose(
-          (readings ? readings + "\n" : "") +
-            (x.State.OOMKilled ? "OOMKilled\n" : "") +
-            (log || "").replace(/[\x00-\x08]/g, ""),
-        ),
+        ...analyzeContainer(x, log || ""),
       };
     },
     change: (r) =>
@@ -267,7 +275,7 @@ function kubernetes(c) {
         if (tab === "Events")
           return {
             name: x.involvedObject?.name || name,
-            detail: require("./diagnostics")
+            detail: require("../diagnostics/analyze")
               .redact(x.reason + " · " + (x.message || ""))
               .slice(0, 400),
             state: x.type,

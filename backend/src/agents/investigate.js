@@ -1,5 +1,5 @@
-const { redact } = require("./diagnostics");
-const { ensure } = require("./ensure");
+const { redact } = require("../diagnostics/analyze");
+const { ensure } = require("../utils/ensure");
 function select(rows, message, last) {
   const s = message.toLowerCase();
   const words = s.replace(/[.?!]+$/, "").match(/[a-z0-9_.-]+/g) || [];
@@ -126,7 +126,15 @@ async function investigate({ message, agent, link, last, propose, original }) {
         result.signal +
         ". " +
         (findings.length
-          ? findings.map((f) => f.title + ". " + f.next).join(" ")
+          ? (result.rootCause
+              ? "Likely cause: " + result.rootCause + ". "
+              : "") +
+            findings
+              .map(
+                (f) =>
+                  (f.title === result.rootCause ? "" : f.title + ". ") + f.next,
+              )
+              .join(" ")
           : "No known error pattern matched the available evidence."),
       target: target.id,
       steps: steps.concat(result.steps),

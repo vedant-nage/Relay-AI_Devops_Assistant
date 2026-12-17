@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
-const { connect } = require("../src/tools");
+const { connect } = require("../src/providers/providers");
 test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", async (t) => {
   const dir = fs.mkdtempSync(
     require("node:path").join(require("node:os").tmpdir(), "relay-fixture-"),
@@ -96,6 +96,7 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
     (await docker.inspect(row)).findings[0].title,
     "Memory pressure",
   );
+  assert.equal((await docker.logAnalysis(row)).rootCause, "Memory pressure");
   await docker.change(row);
   assert.ok(hits.includes("POST /containers/abc/restart?t=10"));
   const kube = connect(
