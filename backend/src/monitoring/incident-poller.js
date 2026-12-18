@@ -1,17 +1,48 @@
+const { readHealth, recordHealth } = require("./connection-health");
 const { accountId } = require("../auth/password");
 // Opt-in background inventory checks. Bounded and non-overlapping; no AWS
 // calls or AI calls. Pairing already delivers snapshots independently.
-function createIncidentPoller({ db, adapter, env, notifications }) {
+function createIncidentPoller({
+  db,
+  adapter,
+  env,
+  notifications,
+  requireVerified = true,
+  now = Date.now,
+  auto = true,
+}) {
+  const explicit = env.BACKGROUND_MONITORING === "true";
+  const enabled =
+    env.BACKGROUND_MONITORING !== "false" &&
+    (explicit || notifications.enabled);
+  const verified = !explicit || requireVerified;
+  const interval = Number(env.MONITOR_INTERVAL_SECONDS || 60) * 1000;
+  if (!Number.isSafeInteger(interval) || interval < 30000 || interval > 3600000)
+    throw Error("MONITOR_INTERVAL_SECONDS must be 30–3600.");
+
   let accountCursor = "",
     linkCursor = "",
     account = null;
+  const root = db.scope("auth");
+  let initialized = false;
+  const cursorId = "monitor-cursor";
   let stopped = false,
     running = null,
     timer;
   async function poll() {
     // At most five infrastructure requests and twenty scanned records per tick.
     let calls = 0;
-    const root = db.scope("auth");
+    if (!initialized) {
+      const saved = await root.get("monitor-cursor", cursorId);
+      if (saved) {
+        accountCursor = saved.accountCursor || "";
+        linkCursor = saved.linkCursor || "";
+        account = saved.activeAccount
+          ? await root.get("account", saved.activeAccount)
+          : null;
+      }
+      initialized = true;
+    }
     for (let scanned = 0; !stopped && scanned < 20 && calls < 5; scanned++) {
       if (!account) {
         [account] = await root.page("account", accountCursor, 1);
@@ -22,7 +53,7 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
         accountCursor = account._id;
         linkCursor = "";
         if (
-          !account.emailVerifiedAt ||
+          (verified && !account.emailVerifiedAt) ||
           !account.user?.id ||
           account._id !== accountId(account.user.name)
         ) {
@@ -39,11 +70,16 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
       linkCursor = link._id;
       if (link.paired || !["Docker", "Kubernetes"].includes(link.kind))
         continue;
+      const space = db.scope(owner);
+      const health = await readHealth(space, link);
+      if (health?.nextCheckAt > now()) continue;
       calls++;
+      const at = now();
       try {
         const current = await root.get("account", account._id);
         if (
-          !current?.emailVerifiedAt ||
+          !current ||
+          (verified && !current.emailVerifiedAt) ||
           current.user?.id !== owner ||
           accountId(current.user.name) !== account._id
         ) {
@@ -61,17 +97,43 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
               env,
             )
           : adapter(link.kind, credentials, env);
-        const at = Date.now();
         const rows = await agent.inventory();
         if (!stopped)
-          await notifications.inventory(current.user, link, rows, at);
+          await recordHealth(
+            space,
+            link,
+            true,
+            at,
+            interval,
+            rows.some((r) => r.issue),
+          );
+        if (!stopped)
+          await notifications
+            .inventory(current.user, link, rows, at)
+            .catch(() => {});
       } catch {
-        /* unavailable provider is not application recovery or failure */
+        // Provider failure is not evidence of an application incident.
+        if (!stopped) await recordHealth(space, link, false, at, interval);
       }
+    }
+    const cursor = {
+      accountCursor,
+      linkCursor,
+      activeAccount: account?._id || null,
+    };
+    const previous = await root.get("monitor-cursor", cursorId);
+    if (!previous) {
+      try {
+        await root.add("monitor-cursor", cursor, cursorId);
+      } catch (error) {
+        if (!(await root.get("monitor-cursor", cursorId))) throw error;
+      }
+    } else if (Object.keys(cursor).some((k) => previous[k] !== cursor[k])) {
+      await root.update(previous, cursor);
     }
   }
   function tick() {
-    if (stopped || !notifications.enabled) return Promise.resolve();
+    if (stopped || !enabled) return Promise.resolve();
     if (!running)
       running = poll()
         .catch(() => {})
@@ -80,8 +142,8 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
         });
     return running;
   }
-  if (notifications.enabled) {
-    timer = setInterval(tick, 60000);
+  if (enabled && auto) {
+    timer = setInterval(tick, 30000);
     timer.unref();
   }
   return {

@@ -95,48 +95,120 @@ async function main() {
     )
   )
     throw Error();
-  const input = require("node:readline/promises").createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  let code = (await input.question("One-time pairing code: ")).trim();
-  input.close();
-  let token;
-  for (;;) {
-    const rows = await collect();
-    const response = await fetch(
-      origin.origin + "/api/docker/" + (token ? "snapshot" : "claim"),
-      {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(12000),
-        headers: {
-          "X-Copilot": "web",
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: JSON.stringify({ code, rows }),
-      },
+  const fs = require("node:fs");
+  const { createHash } = require("node:crypto");
+  const sessionFile = process.env.RELAY_CONNECTOR_SESSION_FILE;
+  // Bind a saved token to the selected Relay server and Docker context.
+  const binding = createHash("sha256")
+    .update(
+      JSON.stringify([
+        origin.origin,
+        (await docker("context", "show")).trim(),
+        process.env.DOCKER_CONTEXT || "",
+        process.env.DOCKER_HOST || "",
+      ]),
+    )
+    .digest("hex");
+  let token, code;
+  if (sessionFile && fs.existsSync(sessionFile)) {
+    const fd = fs.openSync(
+      sessionFile,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0),
     );
-    if (response.status === 429) {
-      const seconds = Number(response.headers.get("retry-after"));
-      await response.body?.cancel();
-      await wait(Math.min(3600, Math.max(1, seconds || 5)) * 1000);
+    try {
+      const stat = fs.fstatSync(fd);
+      if (
+        !stat.isFile() ||
+        stat.size > 4096 ||
+        (process.platform !== "win32" && stat.mode & 0o077)
+      )
+        throw Error();
+      const saved = JSON.parse(fs.readFileSync(fd, "utf8"));
+      if (saved.binding !== binding || !/^[a-f0-9]{48}$/.test(saved.token))
+        throw Error();
+      token = saved.token;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  if (!token) {
+    const input = require("node:readline/promises").createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    code = (await input.question("One-time pairing code: ")).trim();
+    input.close();
+  }
+  let delay = 5000;
+  for (;;) {
+    let rows, response;
+    try {
+      rows = await collect();
+      response = await fetch(
+        origin.origin + "/api/docker/" + (token ? "snapshot" : "claim"),
+        {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(12000),
+          headers: {
+            "X-Copilot": "web",
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+          },
+          body: JSON.stringify({ code, rows }),
+        },
+      );
+    } catch {
+      console.error(
+        "Docker or Relay unavailable; retrying without sending stale data.",
+      );
+      await wait(delay);
+      delay = Math.min(300000, delay * 2);
       continue;
     }
-    if (!response.ok) throw Error();
+    if (
+      response.status === 429 ||
+      response.status === 409 ||
+      response.status >= 500
+    ) {
+      const seconds = Number(response.headers.get("retry-after"));
+      await response.body?.cancel();
+      await wait(Math.min(3600, Math.max(delay / 1000, seconds || 0)) * 1000);
+      delay = Math.min(300000, delay * 2);
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error();
+    }
     if (!token) {
       token = (await response.json()).token;
+      if (!/^[a-f0-9]{48}$/.test(token)) throw Error();
       code = undefined;
+      if (sessionFile) {
+        const fd = fs.openSync(sessionFile, "wx", 0o600);
+        try {
+          fs.writeFileSync(fd, JSON.stringify({ binding, token }));
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
       console.log("Connected read-only. Press Ctrl+C to stop.");
-    }
-    await wait(5000);
+    } else await response.body?.cancel();
+    delay = 5000;
+    // Healthy connections need much less frequent collection than the old 5s loop.
+    await wait(
+      rows.some((row) => row.issue || row.health === "failed" || row.signals)
+        ? 10000
+        : 20000,
+    );
   }
 }
 if (require.main === module)
   main().catch(() => {
     console.error(
-      "Connector stopped. Check Docker, Relay and the pairing code.",
+      "Connector stopped. Verify Docker and Relay. If the token was revoked or expired, disconnect the old link, remove the saved session file, and pair again.",
     );
     process.exitCode = 1;
   });

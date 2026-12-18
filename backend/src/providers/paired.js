@@ -7,6 +7,8 @@ const { recoverable } = require("../diagnostics/window");
 const { decodeMarkers } = require("../diagnostics/markers");
 const { accountId, version } = require("../auth/password");
 const random = () => randomBytes(24).toString("hex");
+const SESSION_MS = 30 * 86400000;
+const STALE_MS = 60000;
 function normalize(rows) {
   ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
   return rows.map((r) => {
@@ -106,13 +108,12 @@ function pairing(
   snapshotLimit = (_req, _res, next) => next(),
   requireVerified = false,
 ) {
-  const pending = new Map(),
-    sessions = new Map();
+  const pending = new Map();
   const root = db.scope("auth");
   async function validAccount(binding) {
     const account = await root.get("account", binding.accountKey);
     return (
-      account?.user?.id === binding.owner &&
+      account?.user?.id === (binding.tenant || binding.owner) &&
       version(account) === binding.authVersion &&
       (!requireVerified || account.emailVerifiedAt)
     );
@@ -164,22 +165,38 @@ function pairing(
       const token = random(),
         id = uuid(),
         space = db.scope(request.owner);
+      const digest = hash(token);
       const link = await space.add(
         "link",
-        { kind: "Docker", name: request.name, writable: false, paired: true },
+        {
+          kind: "Docker",
+          name: request.name,
+          writable: false,
+          paired: true,
+          connectorDigest: digest,
+        },
         id,
       );
-      const digest = hash(token);
-      sessions.set(digest, {
-        owner: request.owner,
-        accountKey: request.accountKey,
-        authVersion: request.authVersion,
-        until: at + 8 * 3600000,
-        id,
-        rev: link.rev,
-        rows,
-        at,
-      });
+      try {
+        await root.add(
+          "connector-session",
+          {
+            tenant: request.owner,
+            accountKey: request.accountKey,
+            authVersion: request.authVersion,
+            until: at + SESSION_MS,
+            linkId: id,
+            linkRev: link.rev,
+            rows,
+            at,
+          },
+          digest,
+          SESSION_MS,
+        );
+      } catch (error) {
+        await space.remove("link", id);
+        throw error;
+      }
       await notifications?.observe(
         request.owner,
         request.accountKey,
@@ -190,7 +207,6 @@ function pairing(
         })),
         at,
       );
-      setTimeout(() => sessions.delete(digest), 8 * 3600000).unref();
       res.json({ token });
     });
     app.post(
@@ -201,15 +217,17 @@ function pairing(
           req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] ||
             "",
         );
-        const session = sessions.get(key);
+        const session = await root.get("connector-session", key);
         ensure(
           session && session.until > at && (await validAccount(session)),
           "Pair again.",
           403,
         );
-        const link = await db.scope(session.owner).get("link", session.id);
+        const link = await db.scope(session.tenant).get("link", session.linkId);
         ensure(
-          link?.paired && link.rev === session.rev,
+          link?.paired &&
+            link.rev === session.linkRev &&
+            link.connectorDigest === key,
           "Connection revoked.",
           403,
         );
@@ -220,23 +238,33 @@ function pairing(
       async (req, res) => {
         const { at, session, link } = req.connectorSnapshot;
         const rows = normalize(req.body.rows);
-        const fresh = await db.scope(session.owner).get("link", session.id);
+        const fresh = await db
+          .scope(session.tenant)
+          .get("link", session.linkId);
         ensure(
           fresh?.paired &&
-            fresh.rev === session.rev &&
+            fresh.rev === session.linkRev &&
+            fresh.connectorDigest === session._id &&
             session.until > Date.now() &&
             (await validAccount(session)),
           "Connection revoked.",
           403,
         );
-        if (at < session.at) return res.json({});
-        session.rows = rows;
-        session.at = at;
+        // Compare-and-swap across processes: older heartbeats cannot replace a
+        // newer snapshot or resurrect a revoked session.
+        let current = session;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (at < current.at) return res.json({});
+          if (await root.update(current, { rows, at })) break;
+          current = await root.get("connector-session", session._id);
+          ensure(current && current.until > Date.now(), "Pair again.", 403);
+          if (attempt === 2) ensure(false, "Retry snapshot.", 409);
+        }
         await notifications?.observe(
-          session.owner,
+          session.tenant,
           session.accountKey,
           link,
-          session.rows.map((x) => ({
+          rows.map((x) => ({
             row: x.row,
             report: x.logsAvailable ? x.report : { status: "unknown" },
           })),
@@ -246,17 +274,34 @@ function pairing(
       },
     );
   }
-  function agent(owner, link, authVersion) {
-    const session = [...sessions.values()].find(
-      (s) =>
-        s.id === link._id &&
-        s.owner === owner &&
-        s.rev === link.rev &&
-        s.authVersion === authVersion &&
-        s.until > Date.now(),
-    );
+  async function sessionFor(owner, link, authVersion) {
+    if (!link.connectorDigest) return null;
+    const session = await root.get("connector-session", link.connectorDigest);
+    return session &&
+      session.tenant === owner &&
+      session.linkId === link._id &&
+      session.linkRev === link.rev &&
+      session.authVersion === authVersion &&
+      session.until > Date.now() &&
+      (await validAccount(session))
+      ? session
+      : null;
+  }
+  async function status(owner, link, authVersion) {
+    const session = await sessionFor(owner, link, authVersion);
+    return {
+      status: !session
+        ? "pair-again"
+        : Date.now() - session.at >= STALE_MS
+          ? "offline"
+          : "online",
+      lastSeenAt: session?.at || null,
+    };
+  }
+  async function agent(owner, link, authVersion) {
+    const session = await sessionFor(owner, link, authVersion);
     ensure(
-      session && Date.now() - session.at < 60000,
+      session && Date.now() - session.at < STALE_MS,
       "Connector offline. Reconnect or pair again.",
       503,
     );
@@ -276,6 +321,6 @@ function pairing(
       group: unavailable,
     };
   }
-  return { register, receive, agent };
+  return { register, receive, agent, status };
 }
 module.exports = { pairing };

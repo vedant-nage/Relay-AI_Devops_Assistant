@@ -212,7 +212,16 @@ function sanitizeRestoredDocument(doc, now = Date.now()) {
   // Restoring those transient records could reactivate revoked sessions or send
   // duplicate mail. Preserve durable account, link and incident history only.
   if (
-    ["session", "account-link", "action", "workspace-member"].includes(doc.type)
+    [
+      "session",
+      "account-link",
+      "action",
+      "workspace-member",
+      "connector-session",
+      "monitor-status",
+      "monitor-cursor",
+      "backup-schedule",
+    ].includes(doc.type)
   )
     return null;
   if (
@@ -380,19 +389,34 @@ function* unpackMongo(payload, vault) {
     offset += size;
   }
 }
-async function mongoSnapshot(uri, vault, writersStopped) {
+async function mongoSnapshot(
+  uri,
+  vault,
+  writersStopped,
+  onlineSnapshot = false,
+) {
   requireSafe(
-    writersStopped,
+    writersStopped || onlineSnapshot,
     "Stop all Relay writers before a MongoDB backup and confirm --writers-stopped.",
   );
   const client = new MongoClient(uri, {
     serverSelectionTimeoutMS: 10000,
     socketTimeoutMS: 30000,
   });
+  let session;
   try {
     await client.connect();
     const db = client.db();
     await assertMongoRestoreReady(db);
+    if (onlineSnapshot) {
+      const hello = await db.command({ hello: 1 });
+      requireSafe(
+        (hello.setName || hello.msg === "isdbgrid") &&
+          hello.maxWireVersion >= 13,
+        "Online backups require MongoDB 5+ replica set or sharded cluster.",
+      );
+      session = client.startSession({ snapshot: true });
+    }
     requireSafe(
       (
         await db
@@ -406,7 +430,7 @@ async function mongoSnapshot(uri, vault, writersStopped) {
       count = 0;
     for await (const doc of db
       .collection("workspace")
-      .find({}, { batchSize: 100 })
+      .find({}, { batchSize: 100, ...(session ? { session } : {}) })
       .sort({ _id: 1 })) {
       const item = packMongoDocument(doc, vault);
       total += item.length;
@@ -422,7 +446,11 @@ async function mongoSnapshot(uri, vault, writersStopped) {
       payload: Buffer.concat(parts, total),
     };
   } finally {
-    await client.close();
+    try {
+      await session?.endSession();
+    } finally {
+      await client.close();
+    }
   }
 }
 function backupDir(env) {
@@ -478,12 +506,20 @@ function rotate(dir, retain) {
     fs.unlinkSync(path.join(dir, name));
   syncDir(dir);
 }
-async function createBackup(env, { writersStopped = false } = {}) {
+async function createBackup(
+  env,
+  { writersStopped = false, onlineSnapshot = false } = {},
+) {
   const keyset = keys(env);
   const retain = retentionCount(env);
   const dir = backupDir(env);
   const { meta, payload } = env.MONGO_URL
-    ? await mongoSnapshot(env.MONGO_URL, keyset.vault, writersStopped)
+    ? await mongoSnapshot(
+        env.MONGO_URL,
+        keyset.vault,
+        writersStopped,
+        onlineSnapshot,
+      )
     : await sqliteSnapshot(
         path.resolve(env.SQLITE_PATH || "workspace.db"),
         keyset.vault,

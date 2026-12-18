@@ -1,3 +1,4 @@
+const { idFor, recordHealth } = require("../monitoring/connection-health");
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { sampleGroup } = require("../demo/samples");
@@ -44,6 +45,10 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
     if (prior)
       ensure(await req.space.update(prior, doc), "Connection changed.", 409);
     else await req.space.add("link", doc, key);
+    const saved = await req.space.get("link", key);
+    if (saved) await recordHealth(req.space, saved, true, Date.now());
+    if (prior?.connectorDigest)
+      await db.scope("auth").remove("connector-session", prior.connectorDigest);
     await req.audit(
       prior ? "Credentials updated" : "Connected",
       doc.name,
@@ -55,6 +60,11 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
     await req.assertSession();
     const removed = await req.space.remove("link", req.params.id);
     ensure(removed, "Connection unavailable.", 404);
+    if (removed.connectorDigest)
+      await db
+        .scope("auth")
+        .remove("connector-session", removed.connectorDigest);
+    await req.space.remove("monitor-status", idFor(removed));
     await req.audit("Disconnected", removed.name);
     res.json({});
   });

@@ -197,3 +197,33 @@ key mismatch and tampering, no-overwrite behavior, retention and restored
 security state. Mongo BSON encoding and maintenance guards are tested locally;
 MongoDB server restoration and Compose operation should be verified in a
 disposable deployment before depending on the procedure in production.
+
+## Automated scheduling
+
+Set BACKUP_SCHEDULE_ENABLED=true, BACKUP_INTERVAL_HOURS=24, a separate BACKUP_KEY,
+BACKUP_DIR and BACKUP_RETENTION. The backend attempts a verified encrypted backup
+on startup when due, then at the configured interval (1–168 hours). Durable
+schedule state avoids repeated backups on restarts; failures are logged without
+secrets and retried after 15 minutes. Use a private persistent backup volume and
+off-host copies. The scheduler requires the backup key and directory in the running backend; do
+not grant that access unless opting in. Keep only one scheduler instance; the database claim is a
+30-minute recovery lease, not distributed fencing for stalled external storage.
+
+Online SQLite schedules use the native consistent snapshot. MongoDB online
+schedules use a snapshot read session on MongoDB 5+ replica sets or sharded
+clusters; standalone MongoDB is rejected rather than silently making a backup
+while writes are active. The bundled Compose database is standalone. Leave the
+in-process scheduler disabled on that deployment; Compose intentionally does
+not mount the private backup volume or inject BACKUP_KEY into the web service. If downtime is acceptable,
+configure an operator-owned host cron/task scheduler to run the existing
+maintenance helper during a quiet window (example daily 02:00 local server time):
+
+```cron
+0 2 * * * cd /absolute/path/to/Relay && ./deploy/backup/compose-backup.sh --confirm-exclusive-writer
+```
+
+The maintenance helper stops Relay and restarts it after the backup; do not
+schedule it if other writers are active or downtime is unacceptable. The default
+Compose configuration does not automatically stop infrastructure or schedule
+this host task. Restore strips connector sessions, health/cursor and scheduler
+state alongside other transient security records; re-pair and review access.

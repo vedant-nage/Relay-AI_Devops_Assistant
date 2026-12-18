@@ -1569,6 +1569,19 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                           <span className="last pill">{l.kind}</span>
                         </div>
                         <p>
+                          {l.connection?.status &&
+                            l.connection.status !== "unknown" && (
+                              <span>
+                                Background status: {l.connection.status}
+                                {l.connection.lastSeenAt
+                                  ? " · Last seen " +
+                                    new Date(
+                                      l.connection.lastSeenAt,
+                                    ).toLocaleString()
+                                  : ""}{" "}
+                                ·{" "}
+                              </span>
+                            )}
                           {snap[l._id]?.error ||
                             (snap[l._id]?.rows
                               ? "Connected · " +

@@ -11,7 +11,7 @@ No new provider, dependency, LLM or external queue is required.
   markers on authenticated snapshots even when the dashboard is closed.
   Re-run the updated collector and pair it to use the new evidence fields.
 - Direct Docker and Kubernetes: a non-overlapping background inventory
-  check starts after one minute. It scans accounts/connections in pages,
+  check starts after 30 seconds. It scans accounts/connections in pages,
   processes at most five direct connections and twenty records per tick, and
   observes at most 100 resources per connection. Large installations take
   multiple ticks to rotate through their connections. Regular inventory
@@ -20,7 +20,8 @@ No new provider, dependency, LLM or external queue is required.
   signals and matching recovery evidence. The background poller does not
   fetch raw logs; use the paired collector for continuous log observations.
 - AWS inventory currently has no failure/readiness evidence; alerts for AWS,
-  unreachable infrastructure, and missing data are **not** inferred.
+  unreachable infrastructure, and missing data are **not** inferred. Connection
+  status is tracked separately in the dashboard; no connection-loss email is sent.
 - No alert emails go to demo or unverified accounts. Delivery uses the
   verified address of the connection owner, not a user-supplied recipient.
 
@@ -32,7 +33,7 @@ transition. Failure mail is queued only on a closed-to-open transition;
 recovery mail only on an open-to-closed transition. Another genuine incident
 can alert again. State survives a database-backed Relay restart for existing
 connections; re-pairing or changing connection credentials creates a new
-monitoring identity. The connector's own pairing sessions are still in memory.
+monitoring identity. Connector sessions and sanitized snapshots persist in the database.
 
 A Docker running state alone is not healthy evidence: an explicit healthy
 health check is required to clear a health fault. Kubernetes uses explicit
@@ -85,3 +86,17 @@ This deliberately sends two synthetic emails to MAIL_FROM using the configured
 SMTP server. It uses an in-memory database, no cloud connectors and no AI.
 Check your inbox (and spam folder) for both messages. It does not modify real
 workspace data. Enable alerts with INCIDENT_EMAIL_ALERTS=true when ready.
+
+## Background connection checks
+
+Set BACKGROUND_MONITORING=true to run independent of SMTP. Docker and Kubernetes
+are checked in bounded batches, with durable scan cursor and per-connection
+next-check time. MONITOR_INTERVAL_SECONDS defaults to 60 (allowed 30–3600).
+Unhealthy inventory is checked sooner where the scan capacity permits. Failed
+provider requests back off up to ten minutes; the first failure is degraded,
+the second offline, and a successful inventory clears the connection fault.
+Only verified accounts are monitored when verification is required. Paired Docker
+uses heartbeat freshness instead; missing heartbeats never imply application
+recovery. No LLM or AWS calls are made by the background worker. Monitoring
+requires Relay and the relevant collector to remain running; large installations
+may exceed the requested interval. Run one backend instance.

@@ -1,5 +1,9 @@
+const { statusFor } = require("../monitoring/connection-health");
 const { diagnose } = require("../diagnostics/analyze");
-function registerWorkspaceRoutes(app, { root, cookie, models, notifications }) {
+function registerWorkspaceRoutes(
+  app,
+  { root, cookie, models, notifications, connector },
+) {
   app.post("/api/logout", async (req, res) => {
     await root.remove("session", req.sid);
     if (req.user.demo) models.delete(req.user.id);
@@ -11,16 +15,24 @@ function registerWorkspaceRoutes(app, { root, cookie, models, notifications }) {
       ...["link", "audit", "action", "chat"].map((t) => space.all(t)),
       space.all("incident-email", 100),
     ]);
+    const statuses = await Promise.all(
+      links.map((link) =>
+        link.paired
+          ? connector.status(req.workspaceUser.id, link, req.workspaceVersion)
+          : statusFor(space, link),
+      ),
+    );
     await req.loadCredentialFilter();
     await req.assertSession();
     res.json({
       workspaceRole: req.workspaceRole,
-      links: links.map(({ _id, name, kind, writable, time }) => ({
+      links: links.map(({ _id, name, kind, writable, time }, i) => ({
         _id,
         name,
         kind,
         writable: req.workspaceRole === "owner" && writable,
         time,
+        connection: statuses[i],
       })),
       history,
       notificationEnabled: !req.user.demo && notifications.enabled,

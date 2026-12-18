@@ -53,7 +53,7 @@ function registerWorkspace(
       if (link.paired)
         return {
           link,
-          agent: connector.agent(user.id, link, req.workspaceVersion),
+          agent: await connector.agent(user.id, link, req.workspaceVersion),
         };
       const credentials = user.demo
         ? null

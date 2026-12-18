@@ -40,23 +40,30 @@ async function createApp(
       mail,
       env,
     });
-  const poller = require("./monitoring/incident-poller").createIncidentPoller({
-    db,
-    adapter,
-    env,
-    notifications,
-  });
-  app.locals.close = () => {
-    if (notifications.enabled)
-      return poller
-        .close()
-        .then(() => notifications.close())
-        .then(() => {
-          mail.close?.();
-          return db.close();
-        });
+  let poller, backupScheduler;
+  try {
+    poller = require("./monitoring/incident-poller").createIncidentPoller({
+      db,
+      adapter,
+      env,
+      notifications,
+      requireVerified: mail.required,
+    });
+    backupScheduler =
+      require("./storage/backup-scheduler").createBackupScheduler({ db, env });
+  } catch (error) {
+    await poller?.close();
+    await notifications.close();
     mail.close?.();
-    return db.close();
+    await db.close();
+    throw error;
+  }
+  app.locals.close = async () => {
+    await backupScheduler.close();
+    await poller.close();
+    await notifications.close();
+    mail.close?.();
+    await db.close();
   };
   app.disable("x-powered-by");
   app.use(
@@ -98,7 +105,13 @@ async function createApp(
   require("./routes/team.routes").registerTeamRoutes(app, { db, root, mail });
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
-  registerWorkspaceRoutes(app, { root, cookie, models, notifications });
+  registerWorkspaceRoutes(app, {
+    root,
+    cookie,
+    models,
+    notifications,
+    connector,
+  });
   registerConnectionRoutes(app, { adapter, env, db, notifications });
   registerMonitoringRoutes(app, notifications);
   registerRunTrace(app);
