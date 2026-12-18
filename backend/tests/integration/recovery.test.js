@@ -33,11 +33,11 @@ async function fixture(t, env = {}, mail = true) {
   });
   function client() {
     let cookie = "";
-    return async (path, data, status = 200) => {
+    return async (path, data, status = 200, method) => {
       const r = await fetch(
         "http://127.0.0.1:" + server.address().port + "/api/" + path,
         {
-          method: data ? "POST" : "GET",
+          method: method || (data ? "POST" : "GET"),
           headers: {
             "Content-Type": "application/json",
             "X-Copilot": "web",
@@ -229,4 +229,210 @@ test("a successful reset invalidates other outstanding links for the same accoun
   await a("auth/reset-password", change(first));
   await a("auth/reset-password", change(second), 400);
   clock.mock.restore();
+});
+
+const passwordChange = (currentPassword, password = updatedPassword) => ({
+  currentPassword,
+  password,
+  confirmPassword: password,
+});
+test("signed-in password change verifies current password and revokes sessions and reset links", async (t) => {
+  const { client, message, out } = await fixture(t);
+  const a = client(),
+    b = client(),
+    anon = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  // Wait for verification notification so it cannot be confused with the change.
+  for (
+    let i = 0;
+    i < 150 && !out.some((m) => m.subject === "Relay account verified");
+    i++
+  )
+    await sleep(10);
+  await a("auth/login", { email, password: verifiedPassword });
+  await b("auth/login", { email, password: verifiedPassword });
+  await anon("auth/forgot-password", { email }, 202);
+  const reset = await message("reset");
+  await anon("auth/change-password", passwordChange(verifiedPassword), 401);
+  await a("auth/change-password", passwordChange("incorrect-password"), 403);
+  await a(
+    "auth/change-password",
+    passwordChange(verifiedPassword, verifiedPassword),
+    400,
+  );
+  await a(
+    "auth/change-password",
+    {
+      ...passwordChange(verifiedPassword),
+      confirmPassword: "different-password",
+    },
+    400,
+  );
+  await a(
+    "auth/change-password",
+    passwordChange(verifiedPassword, "short"),
+    400,
+  );
+  assert.equal((await a("session")).user.emailVerified, true);
+  const result = await a(
+    "auth/change-password",
+    passwordChange(verifiedPassword),
+  );
+  assert.equal(
+    result.message,
+    "Password changed. Sign in with your new password.",
+  );
+  assert.equal((await a("session")).user, null);
+  assert.equal((await b("session")).user, null);
+  await b("state", null, 401);
+  await anon("auth/reset-password", change(reset), 400);
+  await a("auth/login", { email, password: verifiedPassword }, 401);
+  assert.equal(
+    (await a("auth/login", { email, password: updatedPassword })).emailVerified,
+    true,
+  );
+  for (
+    let i = 0;
+    i < 150 &&
+    !out.some((m) => m.subject === "Your Relay password was changed");
+    i++
+  )
+    await sleep(10);
+  const alert = out.find(
+    (m) => m.subject === "Your Relay password was changed",
+  );
+  assert.equal(alert.to.address, email);
+  for (const value of [verifiedPassword, updatedPassword, reset])
+    assert.ok(!JSON.stringify({ result, alert }).includes(value));
+});
+
+test("password changes work without email, cannot target another account, and reject demo accounts", async (t) => {
+  const { client } = await fixture(t, {}, false);
+  const a = client(),
+    b = client(),
+    demo = client();
+  const other = "another@example.invalid";
+  await a("auth/register", credentials);
+  await b("auth/register", { email: other, password });
+  await demo("auth/demo", {});
+  await demo("auth/change-password", passwordChange(password), 403);
+  await a("auth/change-password", {
+    ...passwordChange(password),
+    email: other,
+  });
+  await a("auth/login", credentials, 401);
+  await a("auth/login", { email, password: updatedPassword });
+  assert.equal((await b("session")).user.name, other);
+  await b("auth/login", { email: other, password });
+});
+
+test("simultaneous password changes allow only one winner", async (t) => {
+  const { client } = await fixture(t, {}, false);
+  const a = client(),
+    b = client(),
+    anon = client();
+  await a("auth/register", credentials);
+  await b("auth/login", credentials);
+  const candidates = [updatedPassword, "another-valid-password"];
+  const outcomes = await Promise.allSettled([
+    a("auth/change-password", passwordChange(password, candidates[0])),
+    b("auth/change-password", passwordChange(password, candidates[1])),
+  ]);
+  assert.equal(outcomes.filter((x) => x.status === "fulfilled").length, 1);
+  const winner = outcomes.findIndex((x) => x.status === "fulfilled");
+  await anon("auth/login", { email, password: candidates[winner] });
+  await anon("auth/login", { email, password: candidates[1 - winner] }, 401);
+  await anon("auth/login", credentials, 401);
+});
+
+test("password change attempts are rate limited without changing credentials", async (t) => {
+  const { client } = await fixture(t, {}, false);
+  const a = client();
+  await a("auth/register", credentials);
+  for (let i = 0; i < 8; i++)
+    await a(
+      "auth/change-password",
+      passwordChange("wrong-current-password"),
+      403,
+    );
+  await a("auth/change-password", passwordChange(password), 429);
+  await a("auth/login", credentials);
+});
+
+test("account profile persists across sessions and password changes without modifying identity", async (t) => {
+  const { client, message } = await fixture(t);
+  const a = client(),
+    b = client(),
+    anon = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  const original = await a("auth/login", { email, password: verifiedPassword });
+  assert.equal(original.displayName, "");
+  assert.equal(original.organization, "");
+  await b("auth/login", { email, password: verifiedPassword });
+  const profile = {
+    displayName: "  Vedant Example  ",
+    organization: "Example organization",
+  };
+  await anon("auth/profile", profile, 401, "PATCH");
+  const edited = await a("auth/profile", profile, 200, "PATCH");
+  assert.deepEqual(edited, {
+    id: original.id,
+    name: email,
+    emailVerified: true,
+    displayName: "Vedant Example",
+    organization: profile.organization,
+  });
+  assert.deepEqual((await b("session")).user, edited);
+  await a("auth/change-password", passwordChange(verifiedPassword));
+  assert.equal((await b("session")).user, null);
+  assert.deepEqual(
+    await a("auth/login", { email, password: updatedPassword }),
+    edited,
+  );
+  const cleared = await a(
+    "auth/profile",
+    { displayName: "", organization: "" },
+    200,
+    "PATCH",
+  );
+  assert.equal(cleared.displayName, "");
+  assert.equal(cleared.organization, "");
+  assert.equal(cleared.name, email);
+});
+
+test("profile updates reject identity changes, invalid fields, markup and demo accounts", async (t) => {
+  const { client } = await fixture(t, {}, false);
+  const a = client(),
+    b = client(),
+    demo = client();
+  const other = "other@example.invalid";
+  const first = await a("auth/register", credentials);
+  const second = await b("auth/register", { email: other, password });
+  await demo("auth/demo", {});
+  const valid = { displayName: "Example", organization: "Company" };
+  await demo("auth/profile", valid, 403, "PATCH");
+  for (const bad of [
+    { ...valid, email: other },
+    { ...valid, id: second.id },
+    { ...valid, emailVerified: true },
+    { ...valid, displayName: "<script>" },
+    { ...valid, displayName: "a".repeat(81) },
+    { ...valid, organization: "a".repeat(121) },
+    { ...valid, organization: "broken\nline" },
+    { ...valid, displayName: { name: "Example" } },
+    { displayName: "Example" },
+  ])
+    await a("auth/profile", bad, 400, "PATCH");
+  assert.deepEqual((await a("session")).user, first);
+  assert.deepEqual((await b("session")).user, second);
+  await a("auth/profile", valid, 200, "PATCH");
+  assert.deepEqual((await b("session")).user, second);
 });

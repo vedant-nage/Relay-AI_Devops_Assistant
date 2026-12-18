@@ -81,3 +81,31 @@ or click them). Confirm the final password-change alert. The script checks
 login gating, both one-time links, password rotation and session revocation.
 It exits nonzero if any check fails or a prompt times out; no credentials are
 printed by the script. The localhost link is intentionally for copying only.
+
+## Signed-in password change (Phase 5B)
+
+Open **Settings → Change password** in a real account, enter the current
+password, and enter and confirm a different new password (10–256 characters).
+The API derives the account from its authenticated session, not a supplied
+email. Demo and signed-out callers cannot change passwords. Attempts are
+rate limited per IP, and the account update uses the storage revision to
+prevent concurrent credential changes from overwriting each other.
+
+Successful changes replace the salted password digest and credential
+version atomically; all old sign-in sessions and outstanding account links
+become unusable, including the current session. Sign in again with the
+new password. If SMTP is configured and the account has a verified email,
+Relay queues a best-effort security notification. Email delivery is not
+required to change a password; no password or reset token is included in
+the notification. Existing infrastructure connections are unchanged.
+
+## Account settings (Phase 5B)
+
+In Settings, real account owners can edit an optional display name and
+organization label. The email address and verification status are read-only;
+organization is a profile label, not membership or an authorization claim.
+The server permits only those two profile fields, validates their lengths
+and plain-text content, and derives account identity from the signed-in
+session. Profile changes are reflected in subsequent session requests and
+do not change the user's login identity, password or workspace access.
+Saving requires no model provider or email service.

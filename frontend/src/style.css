@@ -471,6 +471,27 @@ header .plain {
 .panel {
   margin-top: 20px;
 }
+.password-form {
+  max-width: 420px;
+}
+.password-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.password-form button {
+  justify-self: start;
+}
+.password-form .help {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
 .issue,
 .event {
   padding: 16px 0;

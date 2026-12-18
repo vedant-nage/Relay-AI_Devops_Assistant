@@ -8,7 +8,10 @@ const validPassword = (p) =>
 const accountId = (email) => hash("account:" + email);
 const version = (account) => account.authVersion || null;
 const publicUser = (account) => ({
-  ...account.user,
+  id: account.user.id,
+  name: account.user.name,
+  displayName: account.profile?.displayName || "",
+  organization: account.profile?.organization || "",
   emailVerified: Boolean(account.emailVerifiedAt),
 });
 async function newPassword(password) {

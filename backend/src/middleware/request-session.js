@@ -35,8 +35,10 @@ function registerRequestSession(app, { env, root, db, mail }) {
             account.user.id === session.user.id &&
             version(account) === (session.authVersion || null) &&
             (!mail.required || account.emailVerifiedAt)
-          )
+          ) {
             req.user = publicUser(account);
+            req.authVersion = version(account);
+          }
         }
         if (req.user) req.space = db.scope(req.user.id);
       }

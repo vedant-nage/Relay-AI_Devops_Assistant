@@ -154,10 +154,16 @@ function Network() {
     </svg>
   );
 }
-function Login({ session, onLogin, accountLink, onAccountLinkDone }) {
+function Login({
+  session,
+  onLogin,
+  accountLink,
+  onAccountLinkDone,
+  initialNotice,
+}) {
   const [mode, set] = state(accountLink?.action || "login"),
     [err, error] = state(""),
-    [notice, setNotice] = state(""),
+    [notice, setNotice] = state(initialNotice || ""),
     [busy, wait] = state(false);
   const linkMode = mode === "reset" || mode === "verify";
   const requestMode = mode === "forgot" || mode === "resend";
@@ -635,7 +641,179 @@ function Connect({ edit, close, save, busy, err, user }) {
     </div>
   );
 }
-function Desk({ user }) {
+function AccountProfile({ user, onUpdated }) {
+  const [displayName, setDisplayName] = state(user.displayName || "");
+  const [organization, setOrganization] = state(user.organization || "");
+  const [busy, setBusy] = state(false);
+  const [error, setError] = state("");
+  const [notice, setNotice] = state("");
+  const submitting = useRef(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api(
+        "auth/profile",
+        { displayName, organization },
+        "PATCH",
+      );
+      setDisplayName(updated.displayName);
+      setOrganization(updated.organization);
+      onUpdated(updated);
+      setNotice("Account settings saved.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h2>Account settings</h2>
+      <form className="password-form" onSubmit={submit}>
+        <fieldset disabled={busy}>
+          <label>
+            Email address
+            <input
+              type="email"
+              value={user.name}
+              readOnly
+              autoComplete="email"
+            />
+            <span className="help">
+              {user.emailVerified ? "Verified email" : "Email not verified"} ·
+              Email changes are not available.
+            </span>
+          </label>
+          <label>
+            Display name
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              autoComplete="name"
+              maxLength={80}
+              placeholder="Your name"
+            />
+          </label>
+          <label>
+            Organization (optional)
+            <input
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+              autoComplete="organization"
+              maxLength={120}
+              placeholder="Organization name"
+            />
+          </label>
+          {notice && (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p className="err" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="primary" type="submit">
+            {busy ? "Saving…" : "Save changes"}
+          </button>
+        </fieldset>
+      </form>
+    </div>
+  );
+}
+function ChangePassword({ onChanged }) {
+  const [busy, setBusy] = state(false);
+  const [error, setError] = state("");
+  const submitting = useRef(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    setError("");
+    if (data.password !== data.confirmPassword) {
+      setError("New passwords do not match.");
+      return;
+    }
+    if (data.currentPassword === data.password) {
+      setError("Choose a different new password.");
+      return;
+    }
+    submitting.current = true;
+    setBusy(true);
+    try {
+      const result = await api("auth/change-password", data);
+      form.reset();
+      onChanged(result.message);
+    } catch (e) {
+      form.reset();
+      setError(e.message);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h2>Change password</h2>
+      <p>After changing your password, sign in again on all devices.</p>
+      <form onSubmit={submit} className="password-form">
+        <fieldset disabled={busy}>
+          <label>
+            Current password
+            <input
+              name="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              minLength={10}
+              maxLength={256}
+              required
+            />
+          </label>
+          <label>
+            New password
+            <input
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              minLength={10}
+              maxLength={256}
+              placeholder="At least 10 characters"
+              required
+            />
+          </label>
+          <label>
+            Confirm new password
+            <input
+              name="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              minLength={10}
+              maxLength={256}
+              required
+            />
+          </label>
+          {error && (
+            <p className="err" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="primary" type="submit">
+            {busy ? "Updating…" : "Change password"}
+          </button>
+        </fieldset>
+      </form>
+    </div>
+  );
+}
+function Desk({ user, onPasswordChanged, onProfileUpdated }) {
   const [data, set] = state({
       links: [],
       chat: [],
@@ -866,11 +1044,15 @@ function Desk({ user }) {
         <Mark />
         <div className="workspace">
           <div className="avatar">
-            {user.demo ? "D" : user.name[0].toUpperCase()}
+            {user.demo
+              ? "D"
+              : Array.from(user.displayName || user.name)[0].toUpperCase()}
           </div>
           <div>
             <b>{user.demo ? "Demo workspace" : "My workspace"}</b>
-            <span>{user.demo ? "Simulated data" : user.name}</span>
+            <span>
+              {user.demo ? "Simulated data" : user.displayName || user.name}
+            </span>
           </div>
         </div>
         <small>WORKSPACE</small>
@@ -1283,28 +1465,31 @@ function Desk({ user }) {
                 <div className="panel">{activity(history)}</div>
               )}
               {page === "Settings" && (
-                <div className="panel">
-                  <h2>{user.name}</h2>
+                <>
                   {!user.demo && (
-                    <p>
-                      Email · {user.emailVerified ? "Verified" : "Not verified"}
-                    </p>
+                    <AccountProfile user={user} onUpdated={onProfileUpdated} />
                   )}
-                  <p>Model provider · {usage.provider}</p>
-                  <p>
-                    {usage.calls} of {usage.limit} calls this server session ·{" "}
-                    {usage.hits} cache hits
-                  </p>
-                  <p>
-                    {usage.inputTokens} input tokens · {usage.outputTokens}{" "}
-                    output tokens · {usage.unreported} unreported
-                  </p>
-                  <p>
-                    Local checks use no model tokens. Server settings control
-                    provider access. Cloud explanations require a separate
-                    confirmation.
-                  </p>
-                </div>
+                  {!user.demo && (
+                    <ChangePassword onChanged={onPasswordChanged} />
+                  )}
+                  <div className="panel">
+                    <h2>Model usage</h2>
+                    <p>Model provider · {usage.provider}</p>
+                    <p>
+                      {usage.calls} of {usage.limit} calls this server session ·{" "}
+                      {usage.hits} cache hits
+                    </p>
+                    <p>
+                      {usage.inputTokens} input tokens · {usage.outputTokens}{" "}
+                      output tokens · {usage.unreported} unreported
+                    </p>
+                    <p>
+                      Local checks use no model tokens. Server settings control
+                      provider access. Cloud explanations require a separate
+                      confirmation.
+                    </p>
+                  </div>
+                </>
               )}
             </>
           )}
@@ -1334,6 +1519,7 @@ function Desk({ user }) {
 }
 function App() {
   const [session, set] = state(null);
+  const [loginNotice, setLoginNotice] = state("");
   const [accountLink, setAccountLink] = state(() => {
     const match = location.hash.match(/^#(reset|verify)=([a-f0-9]{64})$/);
     return match ? { action: match[1], token: match[2] } : null;
@@ -1351,16 +1537,27 @@ function App() {
       <p>Unable to open the workspace. Check the application URL and reload.</p>
     );
   return session.user && !accountLink ? (
-    <Desk user={session.user} />
+    <Desk
+      user={session.user}
+      onProfileUpdated={(user) =>
+        set((prev) => (prev.user?.id === user.id ? { ...prev, user } : prev))
+      }
+      onPasswordChanged={(message) => {
+        setLoginNotice(message);
+        set((prev) => ({ ...prev, user: null }));
+      }}
+    />
   ) : (
     <Login
       session={session}
+      initialNotice={loginNotice}
       accountLink={accountLink}
       onAccountLinkDone={() => {
         setAccountLink(null);
         set({ ...session, user: null });
       }}
       onLogin={(user) => {
+        setLoginNotice("");
         setAccountLink(null);
         set({ ...session, user });
       }}
