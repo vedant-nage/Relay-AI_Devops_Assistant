@@ -24,9 +24,22 @@ async function createApp(
   const db = await database(env),
     root = db.scope("auth"),
     models = new Map();
+  const notifications =
+    require("./monitoring/notifications").createIncidentNotifications({
+      db,
+      mail,
+      env,
+    });
+  const poller = require("./monitoring/incident-poller").createIncidentPoller({
+    db,
+    adapter,
+    env,
+    notifications,
+  });
   const app = express();
   app.locals.close = () => {
     mail.close?.();
+    if (notifications.enabled) return poller.close().then(() => db.close());
     return db.close();
   };
   app.disable("x-powered-by");
@@ -47,7 +60,7 @@ async function createApp(
   };
 
   registerRequestSession(app, { env, root, db, mail });
-  const connector = require("./providers/paired").pairing(db);
+  const connector = require("./providers/paired").pairing(db, notifications);
   connector.receive(app);
   registerAuthRoutes(app, {
     env,
@@ -60,8 +73,8 @@ async function createApp(
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
   registerWorkspaceRoutes(app, { root, cookie, models });
-  registerConnectionRoutes(app, { adapter, env, db });
-  registerMonitoringRoutes(app);
+  registerConnectionRoutes(app, { adapter, env, db, notifications });
+  registerMonitoringRoutes(app, notifications);
   registerRunTrace(app);
   registerAssistantRoutes(app);
   registerActionRoutes(app);

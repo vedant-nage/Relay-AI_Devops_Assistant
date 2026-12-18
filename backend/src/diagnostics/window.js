@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { diagnose, parseRecord, makeReport } = require("./analyze");
 
 // Only an observed successful read of the same endpoint can resolve these
@@ -17,7 +18,8 @@ function analyzeWindow(
   { available = true, unhealthy = false } = {},
 ) {
   const active = new Map(),
-    recovered = new Map();
+    recovered = new Map(),
+    completed = [];
   // Docker timestamps preserve stdout/stderr chronology; otherwise keep input order.
   const lines = logs
     .split(/\r?\n/)
@@ -31,13 +33,22 @@ function analyzeWindow(
     lines.sort(
       (a, b) => a.timestamp.localeCompare(b.timestamp) || a.index - b.index,
     );
-  for (const { line } of lines) {
+  for (const { line, timestamp } of lines) {
     const record = parseRecord(line);
     const findings = diagnose(record.text, entries).findings;
     for (const finding of findings) {
       const route = record.route || "";
       const key = finding.title + "\0" + route;
-      active.set(key, { finding, route });
+      const events = active.get(key)?.events || new Set();
+      // A timestamped observation can be correlated across overlapping log windows
+      // without retaining any route, message or credential in the notification state.
+      if (timestamp)
+        events.add(
+          createHash("sha256")
+            .update(JSON.stringify([timestamp, finding.title, route]))
+            .digest("hex"),
+        );
+      active.set(key, { finding, route, events });
       recovered.delete(key);
     }
     if (
@@ -54,7 +65,8 @@ function analyzeWindow(
           recoverable.has(fault.finding.title)
         ) {
           active.delete(key);
-          recovered.set(key, fault.finding);
+          recovered.set(key, fault);
+          completed.push(fault);
         }
       }
     }
@@ -65,7 +77,7 @@ function analyzeWindow(
     ).values(),
   ];
   const recoveries = [
-    ...new Set([...recovered.values()].map((f) => f.title)),
+    ...new Set([...recovered.values()].map((f) => f.finding.title)),
   ].filter((title) => !findings.some((f) => f.title === title));
   const report = makeReport(findings, logs.length);
   if (recoveries.length)
@@ -74,6 +86,14 @@ function analyzeWindow(
   return {
     ...report,
     recoveries,
+    alertEvidence: {
+      active: [...active.values()].flatMap((f) =>
+        [...f.events].map((id) => ({ id, title: f.finding.title })),
+      ),
+      recovered: completed.flatMap((f) =>
+        [...f.events].map((id) => ({ id, title: f.finding.title })),
+      ),
+    },
     status: !available
       ? "unknown"
       : unhealthy || findings.some((f) => f.category !== "request")

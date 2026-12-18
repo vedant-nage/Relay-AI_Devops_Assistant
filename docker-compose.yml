@@ -29,6 +29,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_LINK_ORIGIN: ${MAIL_LINK_ORIGIN:-}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-}
+      INCIDENT_EMAIL_ALERTS: ${INCIDENT_EMAIL_ALERTS:-false}
     depends_on:
       database:
         condition: service_healthy

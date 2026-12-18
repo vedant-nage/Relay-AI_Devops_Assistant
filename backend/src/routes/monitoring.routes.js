@@ -2,8 +2,9 @@ const { ensure } = require("../utils/ensure");
 const { hash, uuid } = require("../storage/store");
 const { sampleSeries } = require("../demo/samples");
 const { rates } = require("../monitoring/metrics");
-function registerMonitoringRoutes(app) {
+function registerMonitoringRoutes(app, notifications) {
   app.get("/api/log-analysis/:id/:container", async (req, res) => {
+    const at = Date.now();
     const { link, agent } = await req.link(req.params.id);
     ensure(link.kind === "Docker", "Docker connection required.");
     const row = (await agent.inventory()).find(
@@ -13,6 +14,13 @@ function registerMonitoringRoutes(app) {
     const report = req.user.demo
       ? await agent.inspect(row)
       : await agent.logAnalysis(row);
+    await notifications.logs(
+      req.user,
+      link,
+      { ...row, health: undefined },
+      report,
+      at,
+    );
     // Emit only derived labels. No raw logs or environment values.
     res.set("Cache-Control", "no-store").json({
       at: Date.now(),

@@ -1,0 +1,222 @@
+const { hash } = require("../storage/store");
+const { accountId } = require("../auth/password");
+const { diagnose } = require("../diagnostics/analyze");
+const { encodeMarkers } = require("../diagnostics/markers");
+const { recoverable } = require("../diagnostics/window");
+
+// Never put arbitrary provider metadata, names, logs or credentials into email.
+const reference = (link, row) =>
+  hash(JSON.stringify([link._id, row.id])).slice(0, 16);
+const fixedSignals = (report) =>
+  diagnose(encodeMarkers((report?.findings || []).map((f) => f.title)))
+    .findings.filter((f) => f.category !== "request")
+    .map((f) => f.title);
+const kindOf = (link, row) =>
+  link.kind === "Docker" && row.type === "Container"
+    ? "Docker container"
+    : link.kind === "Kubernetes" && row.type === "Pod"
+      ? "Kubernetes pod"
+      : link.kind === "Kubernetes" && row.type === "Deployment"
+        ? "Kubernetes deployment"
+        : null;
+
+function createIncidentNotifications({ db, mail, env }) {
+  const enabled = mail.enabled && env.INCIDENT_EMAIL_ALERTS === "true";
+  const root = db.scope("auth");
+  async function eligible(owner, key) {
+    const account = await root.get("account", key);
+    return account?.user.id === owner && account.emailVerifiedAt
+      ? account
+      : null;
+  }
+
+  async function observe(owner, key, link, observations, at = Date.now()) {
+    if (!enabled || !key || !["Docker", "Kubernetes"].includes(link.kind))
+      return;
+    const space = db.scope(owner);
+    if (!(await eligible(owner, key))) return;
+    if ((await space.get("link", link._id))?.rev !== link.rev) return;
+    for (const { row, report } of observations.slice(0, 100)) {
+      const kind = kindOf(link, row);
+      if (!kind || typeof row.id !== "string" || row.id.length > 256) continue;
+      const id = hash(
+        JSON.stringify(["incident", owner, link._id, link.rev, row.id]),
+      );
+      const health = ["healthy", "failed", "unknown"].includes(row.health)
+        ? row.health
+        : null;
+      const logKnown =
+        report &&
+        ["active", "recovered", "observed", "no-signal"].includes(
+          report.status,
+        );
+      const logObserved = logKnown || report?.status === "unknown";
+      const faults = logKnown ? fixedSignals(report) : [];
+      const proofs = (values, titles) =>
+        Array.isArray(values)
+          ? values
+              .slice(0, 120)
+              .filter(
+                (x) =>
+                  typeof x?.id === "string" &&
+                  /^[a-f0-9]{64}$/.test(x.id) &&
+                  titles.includes(x.title),
+              )
+              .map(({ id, title }) => ({ id, title }))
+          : [];
+      const activeProofs = logKnown
+        ? proofs(report.alertEvidence?.active, faults)
+        : [];
+      const recoveredProofs =
+        logKnown && ["active", "recovered"].includes(report.status)
+          ? proofs(
+              report.alertEvidence?.recovered,
+              (report.recoveries || []).filter((t) => recoverable.has(t)),
+            )
+          : [];
+      if (!health && !logObserved) continue;
+      // Retry only storage contention, never an email send. Revision CAS also
+      // prevents two server requests from claiming the same transition.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const old = await space.get("incident-state", id);
+        const oldHealth = old?.health || false;
+        const oldFaults = old?.faults || [];
+        const next = {
+          health: oldHealth,
+          faults: oldFaults,
+          events: old?.events || [],
+          unresolved: old?.unresolved || [],
+          retired: old?.retired || [],
+          healthAt: old?.healthAt || 0,
+          logsAt: old?.logsAt || 0,
+        };
+        if (health && at > next.healthAt) {
+          if (health !== "unknown") next.health = health === "failed";
+          next.healthAt = at;
+        }
+        if (logKnown && at > next.logsAt) {
+          // Absence of a signal is not recovery. A recognized later successful
+          // read may clear only its matching fault; new faults take precedence.
+          const resolved = new Set(
+            recoveredProofs.map((x) => x.title + ":" + x.id),
+          );
+          const retired = new Set([...next.retired, ...resolved]);
+          next.retired = [...retired].slice(-240);
+          const events = new Map(
+            next.events
+              .filter((x) => !resolved.has(x.title + ":" + x.id))
+              .map((x) => [x.title + ":" + x.id, x]),
+          );
+          for (const x of activeProofs)
+            if (!retired.has(x.title + ":" + x.id))
+              events.set(x.title + ":" + x.id, x);
+          const unresolved = new Set(next.unresolved);
+          for (const title of faults)
+            if (
+              report.alertEvidence?.active?.length > 120 ||
+              !activeProofs.some((x) => x.title === title)
+            )
+              unresolved.add(title);
+          // If evidence is too old, missing or exceeds the bound, leave that
+          // diagnostic open rather than claim a recovery we cannot verify.
+          next.events = [...events.values()].slice(0, 120);
+          for (const x of [...events.values()].slice(120))
+            unresolved.add(x.title);
+          next.unresolved = [...unresolved];
+          next.faults = [
+            ...new Set([
+              ...next.unresolved,
+              ...next.events.map((x) => x.title),
+            ]),
+          ];
+          next.logsAt = at;
+        } else if (logObserved && at > next.logsAt) next.logsAt = at;
+        if (
+          next.healthAt === (old?.healthAt || 0) &&
+          next.logsAt === (old?.logsAt || 0)
+        )
+          break;
+        const wasOpen = oldHealth || oldFaults.length > 0;
+        const open = next.health || next.faults.length > 0;
+        let saved;
+        if (old) saved = await space.update(old, next);
+        else {
+          try {
+            await space.add("incident-state", next, id);
+            saved = true;
+          } catch (e) {
+            if (!(await space.get("incident-state", id))) throw e;
+            saved = false;
+          }
+        }
+        if (!saved) continue;
+        if (open !== wasOpen) {
+          const ref = reference(link, row);
+          const reasons = [
+            next.health
+              ? "Provider reported a health or readiness failure."
+              : "",
+            ...next.faults,
+          ].filter(Boolean);
+          mail.enqueue(async () => {
+            // Recheck verified ownership and connection revision at delivery time.
+            const account = await eligible(owner, key);
+            if (
+              !account ||
+              (await space.get("link", link._id))?.rev !== link.rev
+            )
+              return;
+            await mail.send({
+              to: account.user.name,
+              subject: open
+                ? "Relay incident detected"
+                : "Relay recovery observed",
+              text: [
+                kind + " · Reference: " + ref,
+                open
+                  ? "Relay observed a new incident."
+                  : "Relay observed positive recovery evidence for the previously tracked incident.",
+                ...reasons,
+                "Open Relay and match the alert reference in the resource list. This is not proof of complete application health.",
+              ].join("\n"),
+            });
+          });
+        }
+        break;
+      }
+    }
+  }
+  // Notifications must never make monitoring or connector submissions fail.
+  async function safeObserve(...args) {
+    try {
+      await observe(...args);
+    } catch {
+      /* no raw provider or SMTP errors */
+    }
+  }
+  return {
+    enabled,
+    observe: safeObserve,
+    async inventory(user, link, rows, at) {
+      if (user.demo || link.paired) return;
+      await safeObserve(
+        user.id,
+        accountId(user.name),
+        link,
+        rows.map((row) => ({ row })),
+        at,
+      );
+    },
+    async logs(user, link, row, report, at) {
+      if (user.demo || link.paired) return;
+      await safeObserve(
+        user.id,
+        accountId(user.name),
+        link,
+        [{ row, report }],
+        at,
+      );
+    },
+  };
+}
+module.exports = { createIncidentNotifications, reference };

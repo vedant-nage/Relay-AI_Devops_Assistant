@@ -1,7 +1,8 @@
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { sampleGroup } = require("../demo/samples");
-function registerConnectionRoutes(app, { adapter, env, db }) {
+const { reference } = require("../monitoring/notifications");
+function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
   app.post("/api/links", async (req, res) => {
     ensure(
       !req.user.demo,
@@ -55,8 +56,19 @@ function registerConnectionRoutes(app, { adapter, env, db }) {
     res.json({});
   });
   app.get("/api/links/:id", async (req, res) => {
-    const { agent } = await req.link(req.params.id);
-    res.json({ rows: await agent.inventory(), at: Date.now() });
+    const at = Date.now();
+    const { agent, link } = await req.link(req.params.id);
+    const rows = await agent.inventory();
+    await notifications.inventory(req.user, link, rows, at);
+    res.json({
+      rows: rows.map((row) => ({
+        ...row,
+        ...(!req.user.demo && ["Docker", "Kubernetes"].includes(link.kind)
+          ? { alertRef: reference(link, row) }
+          : {}),
+      })),
+      at: Date.now(),
+    });
   });
   app.get("/api/resources/:id/:tab", async (req, res) => {
     const { link, agent } = await req.link(req.params.id);

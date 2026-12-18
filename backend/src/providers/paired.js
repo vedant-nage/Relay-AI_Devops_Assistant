@@ -4,6 +4,7 @@ const { ensure } = require("../utils/ensure");
 const { diagnose } = require("../diagnostics/analyze");
 const { recoverable } = require("../diagnostics/window");
 const { decodeMarkers } = require("../diagnostics/markers");
+const { accountId } = require("../auth/password");
 const random = () => randomBytes(24).toString("hex");
 function normalize(rows) {
   ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
@@ -44,6 +45,24 @@ function normalize(rows) {
     const active =
       unhealthy || report.findings.some((f) => f.category !== "request");
     report.recoveries = recoveries;
+    const proofList = (values, titles) =>
+      Array.isArray(values) && values.length <= 120
+        ? values
+            .filter(
+              (x) =>
+                typeof x?.id === "string" &&
+                /^[a-f0-9]{64}$/.test(x.id) &&
+                titles.includes(x.title),
+            )
+            .map(({ id, title }) => ({ id, title }))
+        : [];
+    report.alertEvidence = {
+      active: proofList(
+        r.alertEvidence?.active,
+        report.findings.map((f) => f.title),
+      ),
+      recovered: proofList(r.alertEvidence?.recovered, recoveries),
+    };
     if (recoveries.length)
       report.evidence +=
         "\nLater successful read observed: " + recoveries.join(", ");
@@ -65,13 +84,22 @@ function normalize(rows) {
         state: r.state,
         detail: r.state,
         issue: active,
+        health:
+          r.state === "running" && r.issue !== true && r.health === "healthy"
+            ? "healthy"
+            : ["dead", "restarting"].includes(r.state) ||
+                r.issue === true ||
+                r.health === "failed"
+              ? "failed"
+              : "unknown",
       },
       point,
       report,
+      logsAvailable: r.logsAvailable === true,
     };
   });
 }
-function pairing(db) {
+function pairing(db, notifications) {
   const pending = new Map(),
     sessions = new Map();
   function register(app) {
@@ -86,6 +114,7 @@ function pairing(db) {
         key = hash(code);
       pending.set(key, {
         owner: req.user.id,
+        accountKey: accountId(req.user.name),
         name: name.trim(),
         until: Date.now() + 300000,
       });
@@ -104,6 +133,7 @@ function pairing(db) {
         403,
       );
       const rows = normalize(req.body.rows);
+      const at = Date.now();
       const token = random(),
         id = uuid(),
         space = db.scope(request.owner);
@@ -115,15 +145,27 @@ function pairing(db) {
       const digest = hash(token);
       sessions.set(digest, {
         owner: request.owner,
+        accountKey: request.accountKey,
         id,
         rev: link.rev,
         rows,
-        at: Date.now(),
+        at,
       });
+      await notifications?.observe(
+        request.owner,
+        request.accountKey,
+        link,
+        rows.map((x) => ({
+          row: x.row,
+          report: x.logsAvailable ? x.report : { status: "unknown" },
+        })),
+        at,
+      );
       setTimeout(() => sessions.delete(digest), 8 * 3600000).unref();
       res.json({ token });
     });
     app.post("/api/docker/snapshot", async (req, res) => {
+      const at = Date.now();
       const key = hash(
         req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] || "",
       );
@@ -135,8 +177,20 @@ function pairing(db) {
         "Connection revoked.",
         403,
       );
-      session.rows = normalize(req.body.rows);
-      session.at = Date.now();
+      const rows = normalize(req.body.rows);
+      if (at < session.at) return res.json({});
+      session.rows = rows;
+      session.at = at;
+      await notifications?.observe(
+        session.owner,
+        session.accountKey,
+        link,
+        session.rows.map((x) => ({
+          row: x.row,
+          report: x.logsAvailable ? x.report : { status: "unknown" },
+        })),
+        at,
+      );
       res.json({});
     });
   }

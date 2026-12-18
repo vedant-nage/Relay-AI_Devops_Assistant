@@ -75,6 +75,12 @@ function kubernetes(c) {
             name: p.metadata.name,
             type: "Pod",
             state: waiting || p.status.phase,
+            health:
+              ready && p.status.phase === "Running"
+                ? "healthy"
+                : !ready && p.status.phase !== "Succeeded"
+                  ? "failed"
+                  : "unknown",
             detail:
               statuses.reduce((n, x) => n + x.restartCount, 0) + " restarts",
             issue: !ready && p.status.phase !== "Succeeded",
@@ -88,6 +94,12 @@ function kubernetes(c) {
             name: p.metadata.name,
             type: "Deployment",
             state: ready === desired ? "Ready" : "Progressing",
+            health:
+              ready === desired && desired > 0
+                ? "healthy"
+                : ready < desired
+                  ? "failed"
+                  : "unknown",
             detail: ready + "/" + desired + " ready",
             desired,
             ready,

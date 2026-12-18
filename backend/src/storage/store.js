@@ -40,17 +40,24 @@ async function database(env) {
       Buffer.concat([c.update(b.subarray(12, -16)), c.final()]).toString(),
     );
   }
-  let insert, read, list, take, replace, close;
+  let insert, read, list, page, take, replace, close;
   if (env.MONGO_URL) {
     const { MongoClient } = require("mongodb"),
       client = await new MongoClient(env.MONGO_URL).connect();
     const col = client.db().collection("workspace");
     await col.createIndex({ owner: 1, type: 1, time: -1 });
+    await col.createIndex({ owner: 1, type: 1, _id: 1 });
     await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
     insert = (x) => col.insertOne(x);
     read = (q) => col.findOne(q);
     list = (owner, type, n) =>
       col.find({ owner, type }).sort({ time: -1 }).limit(n).toArray();
+    page = (owner, type, after, n) =>
+      col
+        .find({ owner, type, _id: { $gt: after } })
+        .sort({ _id: 1 })
+        .limit(n)
+        .toArray();
     take = (q) => col.findOneAndDelete(q);
     replace = async (q, x) => (await col.replaceOne(q, x)).matchedCount;
     close = () => client.close();
@@ -65,6 +72,9 @@ async function database(env) {
     );
     db.exec(
       "CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,owner TEXT,type TEXT,time INTEGER,doc TEXT);CREATE INDEX IF NOT EXISTS docs_by_user ON docs(owner,type,time)",
+    );
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS docs_by_scope_id ON docs(owner,type,id)",
     );
     function purge() {
       db.exec(
@@ -91,6 +101,13 @@ async function database(env) {
           "SELECT doc FROM docs WHERE owner=? AND type=? ORDER BY time DESC,rowid DESC LIMIT ?",
         )
         .all(owner, type, n)
+        .map(unpack);
+    page = (owner, type, after, n) =>
+      db
+        .prepare(
+          "SELECT doc FROM docs WHERE owner=? AND type=? AND id>? ORDER BY id LIMIT ?",
+        )
+        .all(owner, type, after, n)
         .map(unpack);
     take = (q) =>
       unpack(
@@ -127,6 +144,7 @@ async function database(env) {
     },
     get: (type, id) => read({ _id: id, owner, type }),
     all: (type, n = 80) => list(owner, type, n),
+    page: (type, after = "", n = 10) => page(owner, type, after, n),
     remove: (type, id) => take({ _id: id, owner, type }),
     update: (row, patch) =>
       replace(

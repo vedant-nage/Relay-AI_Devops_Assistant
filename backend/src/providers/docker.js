@@ -1,3 +1,4 @@
+const { dockerHealth } = require("../monitoring/health");
 const { decodeLogs, analyzeContainer } = require("./docker-logs");
 const { dockerPoint } = require("../monitoring/metrics");
 const { call } = require("./http-transport");
@@ -60,6 +61,7 @@ function docker(c) {
         ).join(", "),
         created: x.Created ? x.Created * 1000 : null,
         state: x.State,
+        health: dockerHealth(x.State, x.Status),
         detail: x.Status,
         issue:
           /unhealthy|restarting|dead/i.test(x.Status) ||

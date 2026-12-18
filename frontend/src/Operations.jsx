@@ -463,7 +463,14 @@ export function Resources({
               <tbody>
                 {filtered.map((r, i) => (
                   <tr key={r.id || i}>
-                    <td>{r.name}</td>
+                    <td>
+                      {r.name}
+                      {r.alertRef && (
+                        <div className="resourceDetail">
+                          Alert ref: {r.alertRef}
+                        </div>
+                      )}
+                    </td>
                     {tab === "Containers" && <td>{r.image || "—"}</td>}
                     <td>
                       <span
@@ -518,7 +525,12 @@ export function Resources({
             </p>
             <p>{selected.detail}</p>
             {kind === "Docker" && selected.type === "Container" && (
-              <LogAnalysis key={l._id + selected.id} api={api} link={l._id} container={selected.id} />
+              <LogAnalysis
+                key={l._id + selected.id}
+                api={api}
+                link={l._id}
+                container={selected.id}
+              />
             )}
             {selected.image && <p>Image · {selected.image}</p>}
             {selected.ports && <p>Ports · {selected.ports}</p>}

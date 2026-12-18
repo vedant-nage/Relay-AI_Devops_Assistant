@@ -1,6 +1,7 @@
 // Outbound only. No server-provided command, shell, log text or Docker credentials.
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { dockerHealth } = require("../src/monitoring/health");
 const { encodeMarkers } = require("../src/diagnostics/markers");
 const { analyzeWindow } = require("../src/diagnostics/window");
 const { setTimeout: wait } = require("node:timers/promises");
@@ -31,6 +32,7 @@ async function collect(run = docker) {
       }),
   );
   const rows = [];
+  let proofBudget = 400;
   for (const line of list.trim().split("\n").filter(Boolean).slice(0, 100)) {
     const x = JSON.parse(line);
     if (!/^[a-f0-9]{12,64}$/.test(x.ID)) continue;
@@ -45,6 +47,14 @@ async function collect(run = docker) {
     // Forward fixed labels only, never arbitrary text, identifiers or URLs.
     const signals = encodeMarkers(report.findings.map((f) => f.title));
     const recoveredSignals = encodeMarkers(report.recoveries);
+    const proofCount =
+      report.alertEvidence.active.length +
+      report.alertEvidence.recovered.length;
+    const alertEvidence =
+      proofCount <= 10 && proofCount <= proofBudget
+        ? report.alertEvidence
+        : undefined;
+    if (alertEvidence) proofBudget -= proofCount;
     const point = {};
     if (x.State === "running") {
       const v = readings.get(x.ID);
@@ -64,8 +74,10 @@ async function collect(run = docker) {
       name: x.Names,
       state: x.State,
       issue: /unhealthy/i.test(x.Status),
+      health: dockerHealth(x.State, x.Status),
       signals,
       recoveredSignals,
+      alertEvidence,
       logsAvailable: logs !== null,
       point,
     });
