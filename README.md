@@ -74,3 +74,10 @@ See [diagnostics and recovery](backend/docs/diagnostics.md) for supported log fo
 See [optional AI-assisted incident analysis](backend/docs/ai-assistance.md) for the reviewed, bounded multi-resource workflow and model usage limits. AI remains off by default.
 
 See [account verification and recovery](backend/docs/account-security.md) for SMTP configuration and the existing-account migration procedure.
+
+See [database backup and recovery](backend/docs/database-backup.md) for encrypted
+backups, retention and recovery into an isolated destination. Configure a
+separate backup key and keep off-host copies before enabling production use.
+
+See [API rate limiting](backend/docs/rate-limiting.md) for per-user and
+per-IP request quotas, endpoint policies, and trusted reverse proxy configuration.

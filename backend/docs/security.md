@@ -53,3 +53,13 @@ localhost bootstrap procedure inside the database container to create the
 first administrator, then create the application account. Keep the backend
 stopped during this migration. Verify access before starting Relay. Do not
 rotate VAULT_KEY unless you have a separate credential re-encryption plan.
+
+## API protection and recovery
+
+See [rate limiting](rate-limiting.md) for bounded request quotas and the
+trusted-proxy configuration. Production multi-replica deployments require
+an additional shared rate-limit store or trusted gateway.
+
+See [database backup and recovery](database-backup.md) for the separate
+backup encryption key, retention, maintenance backup and isolated restoration
+workflow. Keep both keys in secure storage, separate from off-host backups.

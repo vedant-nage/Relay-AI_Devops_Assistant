@@ -2,10 +2,17 @@ const express = require("express");
 const helmet = require("helmet");
 const { database } = require("./storage/store");
 const { connect } = require("./providers");
-const { registerRequestSession } = require("./middleware/request-session");
+const {
+  registerRequestOrigin,
+  registerRequestSession,
+} = require("./middleware/request-session");
 const { registerWorkspace } = require("./middleware/workspace");
 const { registerRunTrace } = require("./middleware/run-trace");
 const { handleError } = require("./middleware/errors");
+const {
+  configureProxyTrust,
+  createRateLimits,
+} = require("./middleware/rate-limits");
 const { registerAuthRoutes } = require("./routes/auth.routes");
 const { createEmail } = require("./services/email");
 const { createRecovery } = require("./auth/recovery");
@@ -20,6 +27,9 @@ async function createApp(
   modelFetch = fetch,
   emailTransport,
 ) {
+  const app = express();
+  configureProxyTrust(app, env);
+  const limits = createRateLimits(env);
   const mail = createEmail(env, emailTransport);
   const db = await database(env),
     root = db.scope("auth"),
@@ -36,7 +46,6 @@ async function createApp(
     env,
     notifications,
   });
-  const app = express();
   app.locals.close = () => {
     if (notifications.enabled)
       return poller
@@ -58,7 +67,10 @@ async function createApp(
       strictTransportSecurity: env.PUBLIC_ORIGIN ? undefined : false,
     }),
   );
+  limits.registerIP(app);
+  registerRequestOrigin(app, { env });
   app.use(express.json({ limit: "128kb" }));
+  limits.registerPublic(app);
   const cookie = {
     httpOnly: true,
     sameSite: "strict",
@@ -66,8 +78,13 @@ async function createApp(
     path: "/",
   };
 
-  registerRequestSession(app, { env, root, db, mail });
-  const connector = require("./providers/paired").pairing(db, notifications);
+  registerRequestSession(app, { root, db, mail });
+  limits.registerAccount(app);
+  const connector = require("./providers/paired").pairing(
+    db,
+    notifications,
+    limits.snapshotToken,
+  );
   connector.receive(app);
   registerAuthRoutes(app, {
     env,

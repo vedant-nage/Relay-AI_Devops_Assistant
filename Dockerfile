@@ -16,6 +16,9 @@ WORKDIR /app/backend
 COPY --from=backend-dependencies /app/backend/node_modules ./node_modules
 COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 COPY backend/src ./src
+COPY backend/scripts ./scripts
+COPY backend/package.json ./package.json
+RUN install -d -m 0700 -o node -g node /app/backups
 USER node
 ENV PORT=5000 BIND=0.0.0.0
 EXPOSE 5000

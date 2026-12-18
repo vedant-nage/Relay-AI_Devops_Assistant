@@ -10,7 +10,8 @@
     "dev": "node --watch src/server.js",
     "test": "node --test tests/integration/*.test.js tests/unit/*.test.js",
     "verify:account-email": "node scripts/check-auth-email.js",
-    "verify:incident-email": "node scripts/check-incident-email.js"
+    "verify:incident-email": "node scripts/check-incident-email.js",
+    "db:backup": "node scripts/database-backup.js"
   },
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "^3.1191.0",

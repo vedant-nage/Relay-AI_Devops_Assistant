@@ -1516,7 +1516,9 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                               ? " · Attempts exhausted"
                               : ""}
                             {n.status === "cancelled"
-                              ? " · Recipient or connection changed"
+                              ? n.reason === "database-restored"
+                                ? " · Cancelled during database recovery"
+                                : " · Recipient or connection changed"
                               : ""}
                           </p>
                         </div>

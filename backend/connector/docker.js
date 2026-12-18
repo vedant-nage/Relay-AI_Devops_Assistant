@@ -118,6 +118,12 @@ async function main() {
         body: JSON.stringify({ code, rows }),
       },
     );
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("retry-after"));
+      await response.body?.cancel();
+      await wait(Math.min(3600, Math.max(1, seconds || 5)) * 1000);
+      continue;
+    }
     if (!response.ok) throw Error();
     if (!token) {
       token = (await response.json()).token;

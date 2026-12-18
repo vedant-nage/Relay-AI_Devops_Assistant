@@ -9,7 +9,6 @@ const {
   version,
   matches,
 } = require("./password");
-const { rateLimit } = require("express-rate-limit");
 const RESET_TTL = 15 * 60 * 1000,
   VERIFY_TTL = 60 * 60 * 1000,
   COOLDOWN = 60 * 1000;
@@ -66,21 +65,11 @@ function createRecovery(root, mail, cookie) {
     });
   }
   function register(app) {
-    const limit = rateLimit({
-      windowMs: 60 * 1000,
-      limit: 10,
-      standardHeaders: true,
-      legacyHeaders: false,
-      handler: (_req, res) =>
-        res
-          .status(429)
-          .json({ error: "Too many account requests. Try again later." }),
-    });
     for (const [path, action] of [
       ["forgot-password", "reset"],
       ["resend-verification", "verify"],
     ]) {
-      app.post("/api/auth/" + path, limit, (req, res) => {
+      app.post("/api/auth/" + path, (req, res) => {
         ensure(mail.enabled, "Email delivery is not configured.", 503);
         const email = normalize(req.body?.email);
         // Identical successful response for valid but unknown addresses.
@@ -92,7 +81,7 @@ function createRecovery(root, mail, cookie) {
       ["reset-password", "reset"],
       ["verify-email", "verify"],
     ]) {
-      app.post("/api/auth/" + path, limit, async (req, res) => {
+      app.post("/api/auth/" + path, async (req, res) => {
         ensure(mail.enabled, "Email delivery is not configured.", 503);
         const { token, password, confirmPassword, currentPassword } =
           req.body || {};

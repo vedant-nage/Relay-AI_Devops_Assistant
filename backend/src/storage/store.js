@@ -2,6 +2,18 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const uuid = crypto.randomUUID;
 const hash = (s) => crypto.createHash("sha256").update(s).digest("hex");
+// A failed or interrupted MongoDB recovery must not be opened for service.
+async function assertMongoRestoreReady(db) {
+  const exists = await db
+    .listCollections({ name: "relay_restore_lock" }, { nameOnly: true })
+    .hasNext();
+  if (!exists) return;
+  const lock = await db
+    .collection("relay_restore_lock")
+    .findOne({ _id: "restore" });
+  if (lock?.status !== "complete")
+    throw Error("MongoDB recovery is incomplete");
+}
 async function database(env) {
   let key = env.VAULT_KEY;
   if (!key) {
@@ -44,11 +56,18 @@ async function database(env) {
   if (env.MONGO_URL) {
     const { MongoClient } = require("mongodb"),
       client = await new MongoClient(env.MONGO_URL).connect();
-    const col = client.db().collection("workspace");
-    await col.createIndex({ owner: 1, type: 1, time: -1 });
-    await col.createIndex({ owner: 1, type: 1, _id: 1 });
-    await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
-    await col.createIndex({ type: 1, dueAt: 1, _id: 1 });
+    const mongo = client.db();
+    const col = mongo.collection("workspace");
+    try {
+      await assertMongoRestoreReady(mongo);
+      await col.createIndex({ owner: 1, type: 1, time: -1 });
+      await col.createIndex({ owner: 1, type: 1, _id: 1 });
+      await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
+      await col.createIndex({ type: 1, dueAt: 1, _id: 1 });
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
     stagedAlerts = (n) =>
       col
         .find({ type: "incident-state", "outbox.0": { $exists: true } })
@@ -188,4 +207,4 @@ async function database(env) {
   });
   return { scope, seal, open, close, stagedAlerts, dueAlerts };
 }
-module.exports = { database, hash, uuid };
+module.exports = { database, hash, uuid, assertMongoRestoreReady };

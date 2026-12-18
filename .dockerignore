@@ -7,3 +7,7 @@
 **/dist
 **/Relay-preview.html
 **/legacy
+
+# Private database backups
+**/backups
+**/*.relay-backup

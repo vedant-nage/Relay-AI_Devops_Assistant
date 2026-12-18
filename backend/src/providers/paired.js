@@ -99,7 +99,11 @@ function normalize(rows) {
     };
   });
 }
-function pairing(db, notifications) {
+function pairing(
+  db,
+  notifications,
+  snapshotLimit = (_req, _res, next) => next(),
+) {
   const pending = new Map(),
     sessions = new Map();
   function register(app) {
@@ -164,35 +168,45 @@ function pairing(db, notifications) {
       setTimeout(() => sessions.delete(digest), 8 * 3600000).unref();
       res.json({ token });
     });
-    app.post("/api/docker/snapshot", async (req, res) => {
-      const at = Date.now();
-      const key = hash(
-        req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] || "",
-      );
-      const session = sessions.get(key);
-      ensure(session, "Pair again.", 403);
-      const link = await db.scope(session.owner).get("link", session.id);
-      ensure(
-        link?.paired && link.rev === session.rev,
-        "Connection revoked.",
-        403,
-      );
-      const rows = normalize(req.body.rows);
-      if (at < session.at) return res.json({});
-      session.rows = rows;
-      session.at = at;
-      await notifications?.observe(
-        session.owner,
-        session.accountKey,
-        link,
-        session.rows.map((x) => ({
-          row: x.row,
-          report: x.logsAvailable ? x.report : { status: "unknown" },
-        })),
-        at,
-      );
-      res.json({});
-    });
+    app.post(
+      "/api/docker/snapshot",
+      async (req, _res, next) => {
+        const at = Date.now();
+        const key = hash(
+          req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] ||
+            "",
+        );
+        const session = sessions.get(key);
+        ensure(session, "Pair again.", 403);
+        const link = await db.scope(session.owner).get("link", session.id);
+        ensure(
+          link?.paired && link.rev === session.rev,
+          "Connection revoked.",
+          403,
+        );
+        req.connectorSnapshot = { at, session, link };
+        next();
+      },
+      snapshotLimit,
+      async (req, res) => {
+        const { at, session, link } = req.connectorSnapshot;
+        const rows = normalize(req.body.rows);
+        if (at < session.at) return res.json({});
+        session.rows = rows;
+        session.at = at;
+        await notifications?.observe(
+          session.owner,
+          session.accountKey,
+          link,
+          session.rows.map((x) => ({
+            row: x.row,
+            report: x.logsAvailable ? x.report : { status: "unknown" },
+          })),
+          at,
+        );
+        res.json({});
+      },
+    );
   }
   function agent(owner, link) {
     const session = [...sessions.values()].find(

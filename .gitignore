@@ -10,3 +10,7 @@ logs/
 .vault-key
 workspace.db*
 Relay-preview.html
+
+# Private database backups
+backups/
+*.relay-backup

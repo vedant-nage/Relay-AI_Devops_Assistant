@@ -5,3 +5,7 @@ dist/
 .env.*
 workspace.db*
 Relay-preview.html
+
+# Private database backups
+backups/
+*.relay-backup
