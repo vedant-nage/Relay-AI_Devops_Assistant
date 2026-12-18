@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${LAB_PASSWORD:?Use node lab/start.js}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab", "-d", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  runner:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    environment:
+      LAB_COMPOSE: "1"
+      LAB_PASSWORD: ${LAB_PASSWORD:?Use node lab/start.js}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+networks:
+  default:
+    internal: true

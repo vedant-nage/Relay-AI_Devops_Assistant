@@ -1,12 +1,38 @@
 const { environmentFindings } = require("./environment");
 const rules = [
   [
+    /password authentication failed for user|SQLSTATE[ :]+28P01/i,
+    "Database authentication failed",
+    "Verify the database role and credentials in the secret store.",
+  ],
+  [
+    /HTTP(?:\/\d(?:\.\d)?)? 401\b|401 Unauthorized/i,
+    "API authentication failed",
+    "Check the authentication scheme and token expiry.",
+  ],
+  [
+    /MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND/,
+    "Missing application module",
+    "Check the deployment artifact and installed dependencies.",
+  ],
+  [
+    /ETIMEDOUT|upstream request timed out/i,
+    "Dependency timeout",
+    "Check upstream latency and timeout settings.",
+  ],
+  [
+    /Redis.{0,40}ECONNREFUSED/i,
+    "Redis connection refused",
+    "Check the cache endpoint and service readiness.",
+  ],
+
+  [
     /ImagePullBackOff|ErrImagePull|manifest unknown|pull access denied/i,
     "Image pull failed",
     "Check the image tag, registry access and pull credentials.",
   ],
   [
-    /CrashLoopBackOff|back-off restarting/i,
+    /CrashLoopBackOff|back-off restarting|repeated process exits/i,
     "Container restart loop",
     "Review the previous exit code, startup configuration and probe timings.",
   ],

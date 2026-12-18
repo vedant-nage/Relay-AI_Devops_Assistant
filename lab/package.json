@@ -1,0 +1,10 @@
+{
+  "name": "relay-testing-lab",
+  "private": true,
+  "scripts": {
+    "test": "node run.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

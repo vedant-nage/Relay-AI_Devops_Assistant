@@ -64,3 +64,7 @@ own build stage and served by the backend on port 5000. For a local backend
 without Docker, copy the environment example to `backend/.env` if needed.
 
 See [read-only connection setup](backend/docs/delegated-access.md) for Docker pairing, AWS roles and Kubernetes service accounts.
+
+## Local testing lab
+
+Run `node lab/start.js` with local Docker Compose for the [ten-scenario testing lab](lab/README.md).

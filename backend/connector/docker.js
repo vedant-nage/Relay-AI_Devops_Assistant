@@ -4,6 +4,11 @@ const { promisify } = require("node:util");
 const { diagnose } = require("../src/diagnostics/analyze");
 const { setTimeout: wait } = require("node:timers/promises");
 const indicators = [
+  "SQLSTATE 28P01",
+  "HTTP 401",
+  "MODULE_NOT_FOUND",
+  "ETIMEDOUT",
+  "Redis ECONNREFUSED",
   "OOMKilled",
   "CrashLoopBackOff",
   "ImagePullBackOff",
@@ -47,6 +52,10 @@ async function collect(run = docker) {
     if (!/^[a-f0-9]{12,64}$/.test(x.ID)) continue;
     const logs = await run("logs", "--tail", "60", x.ID).catch(() => "");
     const findings = diagnose(logs).findings;
+    // Forward fixed labels only, never arbitrary text from the host.
+    const missingDb = findings.some((f) =>
+      f.title.startsWith("Environment variable DATABASE_URL —"),
+    );
     const signals = indicators
       .filter((i) =>
         findings.some(
@@ -55,6 +64,7 @@ async function collect(run = docker) {
             f.title === diagnose(i).findings[0]?.title,
         ),
       )
+      .concat(missingDb ? ["Missing environment variable DATABASE_URL"] : [])
       .join("\n");
     const point = {};
     if (x.State === "running") {
