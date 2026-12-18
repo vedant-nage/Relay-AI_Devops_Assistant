@@ -84,6 +84,7 @@ async function createApp(
     db,
     notifications,
     limits.snapshotToken,
+    mail.required,
   );
   connector.receive(app);
   registerAuthRoutes(app, {

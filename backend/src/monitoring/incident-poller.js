@@ -1,3 +1,4 @@
+const { accountId } = require("../auth/password");
 // Opt-in background inventory checks. Bounded and non-overlapping; no AWS
 // calls or AI calls. Pairing already delivers snapshots independently.
 function createIncidentPoller({ db, adapter, env, notifications }) {
@@ -20,7 +21,11 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
         }
         accountCursor = account._id;
         linkCursor = "";
-        if (!account.emailVerifiedAt) {
+        if (
+          !account.emailVerifiedAt ||
+          !account.user?.id ||
+          account._id !== accountId(account.user.name)
+        ) {
           account = null;
           continue;
         }
@@ -37,7 +42,11 @@ function createIncidentPoller({ db, adapter, env, notifications }) {
       calls++;
       try {
         const current = await root.get("account", account._id);
-        if (!current?.emailVerifiedAt || current.user.id !== owner) {
+        if (
+          !current?.emailVerifiedAt ||
+          current.user?.id !== owner ||
+          accountId(current.user.name) !== account._id
+        ) {
           account = null;
           continue;
         }

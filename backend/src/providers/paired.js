@@ -1,10 +1,11 @@
+const { hours } = require("../config/session");
 const { randomBytes } = require("node:crypto");
 const { hash, uuid } = require("../storage/store");
 const { ensure } = require("../utils/ensure");
 const { diagnose } = require("../diagnostics/analyze");
 const { recoverable } = require("../diagnostics/window");
 const { decodeMarkers } = require("../diagnostics/markers");
-const { accountId } = require("../auth/password");
+const { accountId, version } = require("../auth/password");
 const random = () => randomBytes(24).toString("hex");
 function normalize(rows) {
   ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
@@ -103,9 +104,28 @@ function pairing(
   db,
   notifications,
   snapshotLimit = (_req, _res, next) => next(),
+  requireVerified = false,
 ) {
   const pending = new Map(),
     sessions = new Map();
+  const root = db.scope("auth");
+  async function validAccount(binding) {
+    const account = await root.get("account", binding.accountKey);
+    return (
+      account?.user?.id === binding.owner &&
+      version(account) === binding.authVersion &&
+      (!requireVerified || account.emailVerifiedAt)
+    );
+  }
+  async function validClaim(binding) {
+    const session = await root.get("session", binding.sid);
+    return (
+      session?.user?.id === binding.owner &&
+      Date.now() - session.time < hours &&
+      (session.authVersion || null) === binding.authVersion &&
+      (await validAccount(binding))
+    );
+  }
   function register(app) {
     app.post("/api/docker/pair", async (req, res) => {
       ensure(!req.user.demo, "Sign in with a real account.", 403);
@@ -114,11 +134,14 @@ function pairing(
         typeof name === "string" && name.trim() && name.length < 50,
         "Enter a connection name.",
       );
+      await req.assertSession();
       const code = random(),
         key = hash(code);
       pending.set(key, {
         owner: req.user.id,
         accountKey: accountId(req.user.name),
+        authVersion: req.authVersion,
+        sid: req.sid,
         name: name.trim(),
         until: Date.now() + 300000,
       });
@@ -132,7 +155,7 @@ function pairing(
       const request = pending.get(key);
       pending.delete(key);
       ensure(
-        request && request.until > Date.now(),
+        request && request.until > Date.now() && (await validClaim(request)),
         "Pairing code expired or already used.",
         403,
       );
@@ -150,6 +173,8 @@ function pairing(
       sessions.set(digest, {
         owner: request.owner,
         accountKey: request.accountKey,
+        authVersion: request.authVersion,
+        until: at + 8 * 3600000,
         id,
         rev: link.rev,
         rows,
@@ -177,7 +202,11 @@ function pairing(
             "",
         );
         const session = sessions.get(key);
-        ensure(session, "Pair again.", 403);
+        ensure(
+          session && session.until > at && (await validAccount(session)),
+          "Pair again.",
+          403,
+        );
         const link = await db.scope(session.owner).get("link", session.id);
         ensure(
           link?.paired && link.rev === session.rev,
@@ -191,6 +220,15 @@ function pairing(
       async (req, res) => {
         const { at, session, link } = req.connectorSnapshot;
         const rows = normalize(req.body.rows);
+        const fresh = await db.scope(session.owner).get("link", session.id);
+        ensure(
+          fresh?.paired &&
+            fresh.rev === session.rev &&
+            session.until > Date.now() &&
+            (await validAccount(session)),
+          "Connection revoked.",
+          403,
+        );
         if (at < session.at) return res.json({});
         session.rows = rows;
         session.at = at;
@@ -208,9 +246,14 @@ function pairing(
       },
     );
   }
-  function agent(owner, link) {
+  function agent(owner, link, authVersion) {
     const session = [...sessions.values()].find(
-      (s) => s.id === link._id && s.owner === owner && s.rev === link.rev,
+      (s) =>
+        s.id === link._id &&
+        s.owner === owner &&
+        s.rev === link.rev &&
+        s.authVersion === authVersion &&
+        s.until > Date.now(),
     );
     ensure(
       session && Date.now() - session.at < 60000,

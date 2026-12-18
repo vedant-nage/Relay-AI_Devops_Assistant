@@ -31,7 +31,7 @@ test("STS uses an allowlisted role, owner external ID and short lived session", 
   await get();
   assert.equal(calls, 1);
 });
-test("service account accepts only matching namespace and short lifetime", () => {
+test("service account accepts only matching namespace and short lifetime", async () => {
   const now = Math.floor(Date.now() / 1000),
     endpoint = "https://cluster.example.org";
   const create = (ns, life) =>
@@ -52,7 +52,12 @@ test("service account accepts only matching namespace and short lifetime", () =>
       },
       { KUBE_ORIGINS: endpoint },
     );
-  assert.equal(typeof create("team", 900).inventory, "function");
+  const reader = create("team", 900);
+  assert.equal(typeof reader.inventory, "function");
+  assert.equal(reader.change, undefined);
+  await assert.rejects(reader.group("Nodes"), /restricted/);
+  await assert.rejects(reader.group("Namespaces"), /restricted/);
+  await assert.rejects(reader.extra("nodes"), /restricted/);
   for (const [ns, lifetime] of [
     ["other", 900],
     ["team", -5],

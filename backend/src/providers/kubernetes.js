@@ -116,6 +116,11 @@ function kubernetes(c) {
     async inspect(r) {
       if (r.type === "Deployment") {
         const d = await call(c, apps + "/" + enc(r.name));
+        ensure(
+          d.metadata.uid === r.id,
+          "Deployment changed. Refresh the inventory.",
+          409,
+        );
         return {
           steps: ["Checked rollout conditions"],
           signal: r.detail,

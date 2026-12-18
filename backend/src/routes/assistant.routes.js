@@ -53,6 +53,7 @@ function registerAssistantRoutes(app) {
           link: id,
           thread,
           revAt: link.rev,
+          authVersion: req.authVersion,
           name: link.name,
           until: Date.now() + 300000,
         }),

@@ -120,21 +120,32 @@ async function database(env) {
     purge();
     const cleaner = setInterval(purge, 3600000);
     cleaner.unref();
-    const unpack = (x) => x && JSON.parse(x.doc);
+    const unpack = (x) => {
+      if (!x) return x;
+      const row = JSON.parse(x.doc);
+      if (
+        row._id !== x.id ||
+        row.owner !== x.owner ||
+        row.type !== x.type ||
+        row.time !== x.time
+      )
+        throw Error("Inconsistent document identity");
+      return row;
+    };
     db.exec(
       "CREATE INDEX IF NOT EXISTS docs_alert_due ON docs(type,json_extract(doc,'$.dueAt'),id)",
     );
     stagedAlerts = (n) =>
       db
         .prepare(
-          "SELECT doc FROM docs WHERE type='incident-state' AND json_array_length(doc,'$.outbox')>0 ORDER BY id LIMIT ?",
+          "SELECT id,owner,type,time,doc FROM docs WHERE type='incident-state' AND json_array_length(doc,'$.outbox')>0 ORDER BY id LIMIT ?",
         )
         .all(n)
         .map(unpack);
     dueAlerts = (now, n) =>
       db
         .prepare(
-          "SELECT doc FROM docs WHERE type='incident-email' AND json_extract(doc,'$.status') IN ('pending','retrying','sending') AND json_extract(doc,'$.dueAt')<=? ORDER BY json_extract(doc,'$.dueAt'),id LIMIT ?",
+          "SELECT id,owner,type,time,doc FROM docs WHERE type='incident-email' AND json_extract(doc,'$.status') IN ('pending','retrying','sending') AND json_extract(doc,'$.dueAt')<=? ORDER BY json_extract(doc,'$.dueAt'),id LIMIT ?",
         )
         .all(now, n)
         .map(unpack);
@@ -145,20 +156,22 @@ async function database(env) {
     read = (q) =>
       unpack(
         db
-          .prepare("SELECT doc FROM docs WHERE id=? AND owner=? AND type=?")
+          .prepare(
+            "SELECT id,owner,type,time,doc FROM docs WHERE id=? AND owner=? AND type=?",
+          )
           .get(q._id, q.owner, q.type),
       );
     list = (owner, type, n) =>
       db
         .prepare(
-          "SELECT doc FROM docs WHERE owner=? AND type=? ORDER BY time DESC,rowid DESC LIMIT ?",
+          "SELECT id,owner,type,time,doc FROM docs WHERE owner=? AND type=? ORDER BY time DESC,rowid DESC LIMIT ?",
         )
         .all(owner, type, n)
         .map(unpack);
     page = (owner, type, after, n) =>
       db
         .prepare(
-          "SELECT doc FROM docs WHERE owner=? AND type=? AND id>? ORDER BY id LIMIT ?",
+          "SELECT id,owner,type,time,doc FROM docs WHERE owner=? AND type=? AND id>? ORDER BY id LIMIT ?",
         )
         .all(owner, type, after, n)
         .map(unpack);
@@ -166,7 +179,7 @@ async function database(env) {
       unpack(
         db
           .prepare(
-            "DELETE FROM docs WHERE id=? AND owner=? AND type=? RETURNING doc",
+            "DELETE FROM docs WHERE id=? AND owner=? AND type=? RETURNING id,owner,type,time,doc",
           )
           .get(q._id, q.owner, q.type),
       );
@@ -181,30 +194,55 @@ async function database(env) {
       db.close();
     };
   }
-  const scope = (owner) => ({
-    add: async (type, data, id = uuid(), ttl = 0) => {
-      const row = {
-        ...data,
-        _id: id,
-        owner,
-        type,
-        time: Date.now(),
-        rev: uuid(),
-      };
-      if (ttl) row.expireAt = new Date(row.time + ttl);
-      await insert(row);
-      return row;
-    },
-    get: (type, id) => read({ _id: id, owner, type }),
-    all: (type, n = 80) => list(owner, type, n),
-    page: (type, after = "", n = 10) => page(owner, type, after, n),
-    remove: (type, id) => take({ _id: id, owner, type }),
-    update: (row, patch) =>
-      replace(
-        { _id: row._id, owner, type: row.type, rev: row.rev },
-        { ...row, ...patch, rev: uuid() },
-      ),
-  });
+  const identity = (value) => {
+    if (typeof value !== "string" || !value)
+      throw Error("Invalid document identity");
+    return value;
+  };
+  const scope = (owner) => {
+    identity(owner);
+    return {
+      add: async (type, data, id = uuid(), ttl = 0) => {
+        const row = {
+          ...data,
+          _id: identity(id),
+          owner,
+          type: identity(type),
+          time: Date.now(),
+          rev: uuid(),
+        };
+        if (ttl) row.expireAt = new Date(row.time + ttl);
+        await insert(row);
+        return row;
+      },
+      get: (type, id) =>
+        read({ _id: identity(id), owner, type: identity(type) }),
+      all: (type, n = 80) => list(owner, identity(type), n),
+      page: (type, after = "", n = 10) =>
+        page(owner, identity(type), after === "" ? "" : identity(after), n),
+      remove: (type, id) =>
+        take({ _id: identity(id), owner, type: identity(type) }),
+      update: async (row, patch) => {
+        if (row?.owner !== owner) return 0;
+        if (
+          Object.keys(patch).some((k) =>
+            ["owner", "type", "_id", "time", "rev"].includes(k),
+          )
+        )
+          throw Error("Document identity is immutable");
+        const q = {
+          _id: identity(row._id),
+          owner,
+          type: identity(row.type),
+          rev: identity(row.rev),
+        };
+        // Never replace using caller-supplied row contents.
+        const current = await read(q);
+        if (!current || current.rev !== q.rev) return 0;
+        return replace(q, { ...current, ...patch, rev: uuid() });
+      },
+    };
+  };
   return { scope, seal, open, close, stagedAlerts, dueAlerts };
 }
 module.exports = { database, hash, uuid, assertMongoRestoreReady };

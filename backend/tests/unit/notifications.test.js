@@ -366,3 +366,137 @@ test("isolated SMTP smoke flow sends synthetic incident and recovery through inj
   );
   assert.ok(delivered.every((m) => m.to.address === name));
 });
+
+test("worker rejects foreign accounts and links and sends only to the owning verified tenant", async (t) => {
+  const db = await database({ MEMORY: "true" });
+  t.after(() => db.close());
+  const linkA = await account(db);
+  const ownerB = "other-tenant",
+    nameB = "other@example.invalid";
+  await db.scope("auth").add(
+    "account",
+    {
+      user: { id: ownerB, name: nameB },
+      emailVerifiedAt: Date.now(),
+    },
+    accountId(nameB),
+  );
+  const linkB = await db.scope(ownerB).add("link", { kind: "Docker" });
+  const mail = makeMail();
+  const service = createIncidentNotifications({
+    db,
+    mail,
+    env,
+    autoDelivery: false,
+  });
+  t.after(() => service.close());
+  await service.observe(owner, accountId(nameB), linkA, [{ row }]);
+  await service.observe(owner, accountId(name), linkB, [{ row }]);
+  assert.deepEqual(await db.scope(owner).all("incident-state"), []);
+  const forged = {
+    status: "pending",
+    attempts: 0,
+    dueAt: Date.now(),
+    event: "incident",
+    kind: "Docker container",
+    reference: "test",
+    reasons: [],
+  };
+  await db.scope(owner).add(
+    "incident-email",
+    {
+      ...forged,
+      accountKey: accountId(nameB),
+      linkId: linkA._id,
+      linkRev: linkA.rev,
+    },
+    "foreign-recipient",
+  );
+  await db.scope(owner).add(
+    "incident-email",
+    {
+      ...forged,
+      accountKey: accountId(name),
+      linkId: linkB._id,
+      linkRev: linkB.rev,
+    },
+    "foreign-link",
+  );
+  await service.inventory({ id: owner, name }, linkA, [row], Date.now());
+  await service.inventory(
+    { id: ownerB, name: nameB },
+    linkB,
+    [row],
+    Date.now(),
+  );
+  await service.flush();
+  assert.deepEqual(mail.sent.map((m) => m.to).sort(), [nameB, name].sort());
+  for (const id of ["foreign-recipient", "foreign-link"])
+    assert.equal(
+      (await db.scope(owner).get("incident-email", id)).status,
+      "cancelled",
+    );
+});
+
+test("background polling decrypts only the current tenant's credentials for shared resource IDs", async () => {
+  const db = await database({ MEMORY: "true" });
+  const mail = makeMail();
+  const notifications = createIncidentNotifications({
+    db,
+    mail,
+    env,
+    autoDelivery: false,
+  });
+  const seen = [];
+  const poller = createIncidentPoller({
+    db,
+    env,
+    notifications,
+    adapter: (_kind, credentials) => ({
+      async inventory() {
+        seen.push(credentials.token);
+        return [row];
+      },
+    }),
+  });
+  try {
+    const owners = ["tenant-a", "tenant-b"];
+    const emails = ["a@example.invalid", "b@example.invalid"];
+    for (const [i, owner] of owners.entries()) {
+      await db.scope("auth").add(
+        "account",
+        {
+          user: { id: owner, name: emails[i] },
+          emailVerifiedAt: Date.now(),
+        },
+        accountId(emails[i]),
+      );
+      const id = "link-" + i;
+      await db.scope(owner).add(
+        "link",
+        {
+          kind: "Docker",
+          secret: db.seal({ token: owner }, owner + id),
+        },
+        id,
+      );
+    }
+    // A copied ciphertext must not be used by another tenant's background job.
+    const linkA = await db.scope(owners[0]).get("link", "link-0");
+    await db
+      .scope(owners[1])
+      .add("link", { kind: "Docker", secret: linkA.secret }, "copied");
+    await poller.tick();
+    await notifications.flush();
+    assert.deepEqual(seen.sort(), owners);
+    assert.deepEqual(mail.sent.map((m) => m.to).sort(), emails);
+    for (const owner of owners) {
+      assert.equal((await db.scope(owner).all("incident-state")).length, 1);
+      assert.equal((await db.scope(owner).all("incident-email")).length, 1);
+    }
+  } finally {
+    await poller.close();
+    await notifications.close();
+    await db.close();
+  }
+});

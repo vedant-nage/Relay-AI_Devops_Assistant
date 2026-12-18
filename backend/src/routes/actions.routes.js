@@ -8,9 +8,10 @@ function registerActionRoutes(app) {
       ["approve", "reject"].includes(req.body.decision),
       "Choose approve or reject.",
     );
+    await req.assertSession();
     const a = await req.space.remove("action", req.params.id);
     ensure(
-      a && a.until > Date.now(),
+      a && a.until > Date.now() && a.authVersion === req.authVersion,
       "This proposal expired or has already been reviewed.",
       409,
     );
@@ -20,7 +21,18 @@ function registerActionRoutes(app) {
     }
     const { link, agent } = await req.link(a.link);
     ensure(
-      link.rev === a.revAt && link.writable && link.kind !== "AWS",
+      link.rev === a.revAt &&
+        link.writable &&
+        !link.paired &&
+        typeof agent.change === "function" &&
+        ((link.kind === "Docker" &&
+          a.target?.type === "Container" &&
+          a.replicas == null) ||
+          (link.kind === "Kubernetes" &&
+            a.target?.type === "Deployment" &&
+            Number.isInteger(a.replicas) &&
+            a.replicas >= 1 &&
+            a.replicas <= 20)),
       "Connection changed. Request a fresh proposal.",
       409,
     );
@@ -33,12 +45,22 @@ function registerActionRoutes(app) {
       ensure(
         current &&
           current.name === a.target.name &&
-          current.desired === a.target.desired &&
+          current.type === a.target.type &&
+          (current.desired ?? null) === (a.target.desired ?? null) &&
           current.state === a.target.state,
         "Target changed. Request a fresh proposal.",
         409,
       );
-      await step(a.title, () => agent.change(current, a.replicas));
+      await step(a.title, async () => {
+        const fresh = await req.space.get("link", link._id);
+        ensure(
+          fresh?.rev === link.rev && fresh.writable && !fresh.paired,
+          "Connection changed. Request a fresh proposal.",
+          409,
+        );
+        await req.assertSession();
+        return agent.change(current, a.replicas);
+      });
       const after = (
         await step("Verify resource", () => agent.inventory())
       ).find((r) => r.id === current.id);

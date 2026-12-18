@@ -78,7 +78,29 @@ function serviceAccount(c, env) {
     "Use a current relay-reader token issued for at most one hour.",
     403,
   );
-  return kubernetes(settings);
+  const reader = kubernetes(settings);
+  // Restrict Relay itself even when the supplied service account has wider RBAC.
+  return {
+    inventory: reader.inventory,
+    inspect: reader.inspect,
+    metric: reader.metric,
+    async group(tab) {
+      ensure(
+        ["Services", "Events"].includes(tab),
+        "This connection is restricted to its namespace.",
+        403,
+      );
+      return reader.group(tab);
+    },
+    async extra(what) {
+      ensure(
+        what === "services",
+        "This connection is restricted to its namespace.",
+        403,
+      );
+      return reader.extra(what);
+    },
+  };
 }
 function delegated(kind, c, owner, env) {
   if (kind === "AWS" && c?.mode === "role") {

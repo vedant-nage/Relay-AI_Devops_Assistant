@@ -40,13 +40,20 @@ function createIncidentNotifications({
   });
   async function eligible(owner, key) {
     const account = await root.get("account", key);
-    return account?.user.id === owner && account.emailVerifiedAt
+    return account?.user?.id === owner &&
+      accountId(account.user.name) === key &&
+      account.emailVerifiedAt
       ? account
       : null;
   }
 
   async function observe(owner, key, link, observations, at = Date.now()) {
-    if (!enabled || !key || !["Docker", "Kubernetes"].includes(link.kind))
+    if (
+      !enabled ||
+      !key ||
+      link.owner !== owner ||
+      !["Docker", "Kubernetes"].includes(link.kind)
+    )
       return;
     const space = db.scope(owner);
     if (!(await eligible(owner, key))) return;

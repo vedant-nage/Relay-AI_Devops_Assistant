@@ -18,28 +18,40 @@ function registerRequestOrigin(app, { env }) {
   });
 }
 function registerRequestSession(app, { root, db, mail }) {
+  async function resolve(sid) {
+    const session = await root.get("session", sid);
+    if (!session || Date.now() - session.time >= hours) return null;
+    if (session.user.demo) return { user: session.user, authVersion: null };
+    const account = await root.get("account", accountId(session.user.name));
+    if (
+      account &&
+      account.user.id === session.user.id &&
+      version(account) === (session.authVersion || null) &&
+      (!mail.required || account.emailVerifiedAt)
+    )
+      return { user: publicUser(account), authVersion: version(account) };
+    return null;
+  }
   app.use("/api", async (req, res, next) => {
     const sid = hash(
       req.headers.cookie?.match(/(?:^|; *)desk=([a-f0-9]{64})/)?.[1] || "",
     );
     req.sid = sid;
-    const session = await root.get("session", sid);
-    if (session && Date.now() - session.time < hours) {
-      if (session.user.demo) req.user = session.user;
-      else {
-        const account = await root.get("account", accountId(session.user.name));
-        if (
-          account &&
-          account.user.id === session.user.id &&
-          version(account) === (session.authVersion || null) &&
-          (!mail.required || account.emailVerifiedAt)
-        ) {
-          req.user = publicUser(account);
-          req.authVersion = version(account);
-        }
-      }
-      if (req.user) req.space = db.scope(req.user.id);
+    const auth = await resolve(sid);
+    if (auth) {
+      Object.assign(req, auth);
+      req.space = db.scope(auth.user.id);
     }
+    req.assertSession = async () => {
+      const current = await resolve(sid);
+      ensure(
+        current &&
+          current.user.id === req.user?.id &&
+          current.authVersion === req.authVersion,
+        "Sign in again.",
+        401,
+      );
+    };
     next();
   });
 }

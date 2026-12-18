@@ -47,7 +47,11 @@ function registerWorkspaceRoutes(app, { root, cookie, models, notifications }) {
           reason,
         }),
       ),
-      actions: actions.filter((a) => a.until > Date.now()),
+      actions: actions
+        .filter(
+          (a) => a.until > Date.now() && a.authVersion === req.authVersion,
+        )
+        .map(({ authVersion, ...action }) => action),
       chat: chat
         .reverse()
         .map((row) =>

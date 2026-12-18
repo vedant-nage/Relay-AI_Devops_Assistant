@@ -1,4 +1,5 @@
 const { randomUUID } = require("node:crypto");
+const { accountId } = require("../auth/password");
 const MAX_ATTEMPTS = 5;
 const LEASE_MS = 5 * 60_000;
 const RETRY_MS = [30_000, 120_000, 600_000, 1800_000];
@@ -19,7 +20,11 @@ function createIncidentDelivery({
     timer;
   async function materialize(state) {
     const space = db.scope(state.owner);
-    for (const entry of state.outbox.slice(0, 20)) {
+    for (const staged of state.outbox.slice(0, 20)) {
+      // Verify the outbox still belongs to the selected tenant before copying it.
+      const current = await space.get("incident-state", state._id);
+      const entry = current?.outbox?.find((x) => x.id === staged.id);
+      if (!entry) continue;
       try {
         await space.add(
           "incident-email",
@@ -76,6 +81,7 @@ function createIncidentDelivery({
     if (
       account?.user?.id !== job.owner ||
       !account.emailVerifiedAt ||
+      accountId(account.user.name) !== claimed.accountKey ||
       link?.rev !== claimed.linkRev
     ) {
       await space.update(claimed, {

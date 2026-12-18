@@ -14,7 +14,8 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
       typeof name === "string" && name.trim() && name.length < 50,
       "Enter a connection name.",
     );
-    const prior = id && (await req.space.get("link", String(id)));
+    ensure(id === undefined || typeof id === "string", "Invalid connection.");
+    const prior = id && (await req.space.get("link", id));
     ensure(!id || prior?.kind === kind, "Connection unavailable.", 404);
     ensure(
       typeof kind === "string" &&
@@ -31,6 +32,7 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
         )
       : adapter(kind, credentials, env);
     await agent.inventory();
+    await req.assertSession();
     const key = prior ? prior._id : uuid();
     const doc = {
       name: req.scrub(name.trim()),
@@ -50,6 +52,7 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
     res.json({ id: key });
   });
   app.delete("/api/links/:id", async (req, res) => {
+    await req.assertSession();
     const removed = await req.space.remove("link", req.params.id);
     ensure(removed, "Connection unavailable.", 404);
     await req.audit("Disconnected", removed.name);

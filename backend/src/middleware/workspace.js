@@ -47,9 +47,11 @@ function registerWorkspace(
         user.demo ? hours : 0,
       );
     req.link = async (id) => {
-      const link = await space.get("link", String(id));
+      ensure(typeof id === "string" && id, "Connection unavailable.", 404);
+      const link = await space.get("link", id);
       ensure(link, "Connection unavailable.", 404);
-      if (link.paired) return { link, agent: connector.agent(user.id, link) };
+      if (link.paired)
+        return { link, agent: connector.agent(user.id, link, req.authVersion) };
       const credentials = user.demo
         ? null
         : db.open(link.secret, user.id + link._id);

@@ -63,3 +63,32 @@ an additional shared rate-limit store or trusted gateway.
 See [database backup and recovery](database-backup.md) for the separate
 backup encryption key, retention, maintenance backup and isolated restoration
 workflow. Keep both keys in secure storage, separate from off-host backups.
+
+## Tenant authorization
+
+Each registered account owns an independent workspace. Organization is a profile
+label, not a shared membership or authorization role. Browser sessions resolve
+the account server-side; request bodies cannot select the workspace. Demo
+sessions use separate simulated workspaces. Database lookups and mutations
+require the tenant, document type and identifier. Document identity is immutable,
+and updates use revision-based compare-and-swap. Incident polling and email
+delivery recheck the account and connection ownership before using credentials
+or sending an alert.
+
+Remediation requires an explicit, single-use proposal from the same account
+and credential version, an unchanged writable connection, and a matching
+resource identity and state. Only Docker restart and Kubernetes deployment
+scaling (1–20 replicas) are permitted. Credential replacement, removal or a
+password change invalidates outstanding proposals; request a fresh proposal.
+A session and connection are rechecked immediately before dispatch, but an
+operation already dispatched to an external provider cannot be recalled.
+
+This is application-level isolation in a shared database, not separate databases
+or organization RBAC. The provider still decides what infrastructure a supplied
+credential can access; use separately scoped credentials and do not share
+unrestricted Docker certificates or Kubernetes credentials among untrusted
+accounts. Delegated Kubernetes service accounts are further restricted by Relay
+to namespace reads even if their cluster permissions are broader. Existing
+Docker pairing sessions are revoked when the account password changes; unclaimed
+pairing codes are also invalidated on logout. Established read-only collectors
+continue across browser logout until their own expiry or revocation.

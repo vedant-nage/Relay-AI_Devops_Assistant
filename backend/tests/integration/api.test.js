@@ -7,9 +7,13 @@ const { database } = require("../../src/storage/store");
 const { diagnose } = require("../../src/diagnostics/analyze");
 async function fixture(t, modelFetch, envOverrides = {}) {
   let state = "restarting",
-    writes = 0;
+    writes = 0,
+    inventoryHook;
   const adapter = () => ({
     async inventory() {
+      const hook = inventoryHook;
+      inventoryHook = undefined;
+      if (hook) await hook();
       return [
         {
           id: "a1",
@@ -90,7 +94,18 @@ async function fixture(t, modelFetch, envOverrides = {}) {
     writable: true,
   };
   const { id } = await a("links", entry);
-  return { a, b, id, account, entry, client, writes: () => writes };
+  return {
+    a,
+    b,
+    id,
+    account,
+    entry,
+    client,
+    writes: () => writes,
+    onInventory: (hook) => {
+      inventoryHook = hook;
+    },
+  };
 }
 test("session, isolation and logout", async (t) => {
   const { a, b, id, client, account } = await fixture(t);
@@ -529,4 +544,115 @@ test("exhausted shared budget leaves deterministic checks available across accou
   await b("chat", { id: second.id, message: "Explain", assist: "answer" }, 429);
   await b("chat", { id: second.id, message: "Prepare incident report" });
   assert.equal(calls, 1);
+});
+
+test("all resource and evidence routes reject cross-tenant identifiers and owner injection", async (t) => {
+  const { a, b, id, entry, writes, client } = await fixture(t);
+  const ownState = await a("state");
+  const owner = ownState.history[0].owner;
+  const other = await b("links", { ...entry, owner, name: "other" });
+  const evidence = await a("chat", { id, message: "Why is api restarting?" });
+  const { proposal } = await a("chat", { id, message: "restart api" });
+  await b("links", { ...entry, id, owner }, 404);
+  await b("resources/" + id + "/Images", null, 404);
+  await b("metrics/" + id + "?minutes=15&resource=a1", null, 404);
+  await b("log-analysis/" + id + "/a1", null, 404);
+  await b("explain/" + evidence._id, {}, 404);
+  await b("actions/" + proposal, { decision: "reject", owner }, 409);
+  await b("actions/" + proposal, { decision: "approve", owner }, 409);
+  const state = await b("state");
+  assert.deepEqual(
+    state.links.map((l) => l._id),
+    [other.id],
+  );
+  assert.equal(state.chat.length, 0);
+  assert.equal(state.actions.length, 0);
+  assert.equal(
+    state.history.some((e) => e.owner === owner),
+    false,
+  );
+  assert.equal(writes(), 0);
+  const demo = client();
+  await demo("auth/demo", {});
+  await demo("links/" + id, null, 404);
+  await demo("actions/" + proposal, { decision: "approve" }, 409);
+  await a("actions/" + proposal, { decision: "approve" });
+  assert.equal(writes(), 1);
+});
+
+test("password changes revoke proposals, pending pairing codes and connector tokens", async (t) => {
+  const { a, b, client, account, id, writes } = await fixture(t);
+  const cli = client();
+  const rows = [{ id: "aaaaaaaaaaaa", name: "worker", state: "running" }];
+  const { proposal } = await a("chat", { id, message: "restart api" });
+  const { code: pending } = await a("docker/pair", { name: "pending" });
+  const { code } = await a("docker/pair", { name: "active" });
+  const { token } = await cli("docker/claim", { code, rows });
+  const link = (await a("state")).links.find((l) => l.name === "active");
+  const { code: otherCode } = await b("docker/pair", { name: "other" });
+  const { token: otherToken } = await cli("docker/claim", {
+    code: otherCode,
+    rows,
+  });
+  const password = "newapplepear999";
+  await a("auth/change-password", {
+    currentPassword: account.password,
+    password,
+    confirmPassword: password,
+  });
+  await a("auth/login", { ...account, password });
+  await a("actions/" + proposal, { decision: "approve" }, 409);
+  assert.equal(writes(), 0);
+  assert.equal((await a("state")).actions.length, 0);
+  await cli("docker/claim", { code: pending, rows }, 403);
+  await cli("docker/snapshot", { rows }, 403, "POST", {
+    authorization: "Bearer " + token,
+  });
+  await a("links/" + link._id, null, 503);
+  await cli("docker/snapshot", { rows }, 200, "POST", {
+    authorization: "Bearer " + otherToken,
+  });
+});
+
+test("logout revokes unclaimed pairing codes without interrupting an established read-only connector", async (t) => {
+  const { a, client, account } = await fixture(t);
+  const cli = client();
+  const { code: pending } = await a("docker/pair", { name: "pending" });
+  const { code } = await a("docker/pair", { name: "active" });
+  const { token } = await cli("docker/claim", { code, rows: [] });
+  await a("logout", {});
+  await cli("docker/claim", { code: pending, rows: [] }, 403);
+  await cli("docker/snapshot", { rows: [] }, 200, "POST", {
+    authorization: "Bearer " + token,
+  });
+  await a("auth/login", account);
+  assert.ok((await a("state")).links.some((l) => l.name === "active"));
+});
+
+test("revoking a connection while approval checks inventory prevents dispatch", async (t) => {
+  const { a, id, entry, writes, client, account, onInventory } =
+    await fixture(t);
+  const otherSession = client();
+  await otherSession("auth/login", account);
+  const { proposal } = await a("chat", { id, message: "restart api" });
+  let entered, release;
+  const started = new Promise((r) => {
+    entered = r;
+  });
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  onInventory(async () => {
+    entered();
+    await gate;
+  });
+  const approval = a("actions/" + proposal, { decision: "approve" }, 409);
+  await started;
+  try {
+    await otherSession("links", { ...entry, id, writable: false });
+  } finally {
+    release();
+  }
+  await approval;
+  assert.equal(writes(), 0);
 });
