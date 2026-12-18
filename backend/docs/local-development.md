@@ -6,17 +6,19 @@ Use Node.js 24. From the repository's backend folder, run these commands.
 
     npm ci
     npm test
-    npm run dev
+    npm --prefix ../frontend ci
+    npm --prefix ../frontend run build
+    npm start
 
-Open http://127.0.0.1:5000 and choose **Explore demo workspace**. Use the numeric address because the server checks the Host header. After the first build you can use npm start. Rebuild with npm run build after editing the React client.
+Open http://127.0.0.1:5000 and choose **Explore demo workspace**. Use the numeric address because the server checks the Host header. After the first build you can use npm start. Rebuild with npm --prefix ../frontend run build after editing the React client. For hot reload, run npm run dev from backend and npm run dev from frontend in separate terminals, then open http://127.0.0.1:5173.
 
 Follow **Needs attention → checkout-api → Investigate**. Ask “Restart it” and review or reject the simulated action. For Kubernetes select Production and ask “Scale orders to 3”. The simulator intentionally changes state to show verification. A restart in a real environment might leave the original cause unresolved.
 
-For an offline browser-only walkthrough open Relay-preview.html. Regenerate it with npm run preview, which writes Relay-preview.html. This file runs entirely on sample data and resets on reload. No credentials or servers are used.
+For an offline browser-only walkthrough open frontend/Relay-preview.html from the repository. Regenerate it from backend with npm --prefix ../frontend run preview. This file runs entirely on sample data and resets on reload. No credentials or servers are used.
 
 ## Real connections
 
-Register a separate account. The live dashboard starts empty. Copy settings.example to .env and restart after changing settings. Never put secrets in chat or commit a populated configuration file. Remove legacy keys and settings you no longer use. In the browser choose Connections → Connect. Credentials stay on the backend after submission. Disconnect removes the stored connection, but the provider still owns the credential. Revoke it there as well.
+Register a separate account. The live dashboard starts empty. Copy ../.env.example to .env in backend and restart after changing settings. Never put secrets in chat or commit a populated configuration file. Remove legacy keys and settings you no longer use. In the browser choose Connections → Connect. Credentials stay on the backend after submission. Disconnect removes the stored connection, but the provider still owns the credential. Revoke it there as well.
 
 - Docker requires an administrator-approved reachable HTTPS origin in DOCKER_ORIGINS and a valid client certificate, key and CA in PEM format. Only use a trusted environment. Docker credentials can grant extensive host permissions. Prefer an API proxy with restricted operations. No socket mount is used.
 - Kubernetes requires an origin in KUBE_ORIGINS, a namespace, a scoped bearer token and optional custom CA. Use a service account with list/get rights for pods and deployments. Pod logs, nodes and services need separate access. Scaling needs patch permission on the chosen deployment. No arbitrary kubeconfig scripts are executed.
@@ -45,7 +47,7 @@ The default development store is SQLite with an automatically generated local .v
 
     node -p "require('node:crypto').randomBytes(32).toString('hex')"
 
-For a local Docker Compose installation, copy settings.example to .env, set VAULT_KEY and run docker compose up --build. The Compose database uses a named volume and has no published host port. This configuration is for local development. It does not migrate SQLite data automatically. Do not run multiple replicas with process-local limits.
+For a local Docker Compose installation, switch to the repository root, copy .env.example to .env, set VAULT_KEY and run docker compose up --build. The Compose database uses a named volume and has no published host port. This configuration is for local development. It does not migrate SQLite data automatically. Do not run multiple replicas with process-local limits.
 
 ## Limits and rollout
 

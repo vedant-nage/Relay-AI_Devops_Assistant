@@ -1,8 +1,12 @@
 node_modules/
 .env
 .env.*
+!.env.example
 dist/
 build/
 coverage/
 logs/
 *.log
+.vault-key
+workspace.db*
+Relay-preview.html

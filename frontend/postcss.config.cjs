@@ -1,7 +1,7 @@
 module.exports = {
   plugins: {
     tailwindcss: {
-      content: ["./web/**/*.{html,jsx}"],
+      content: ["./index.html", "./src/**/*.{html,jsx}"],
       corePlugins: { preflight: false },
     },
     autoprefixer: {},

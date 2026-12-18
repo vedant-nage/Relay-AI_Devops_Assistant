@@ -1,9 +1,0 @@
-.env*
-.vault-key
-node_modules
-workspace.db*
-.git
-dist
-Relay-preview.html
-
-legacy/

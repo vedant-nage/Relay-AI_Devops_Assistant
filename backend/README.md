@@ -2,7 +2,7 @@
 
 Relay connects to Docker, Kubernetes and AWS to inspect application health,
 diagnose failures and propose supported infrastructure changes for user approval.
-The Express backend serves the bundled React client.
+The React client lives in the sibling [frontend directory](../frontend/README.md). Express can serve its compiled build.
 
 ## Quick start
 
@@ -11,7 +11,9 @@ From this directory, use Node.js 24.
 ```sh
 npm ci
 npm test
-npm run dev
+npm --prefix ../frontend ci
+npm --prefix ../frontend run build
+npm start
 ```
 
 Open http://127.0.0.1:5000. See [local development and deployment](docs/local-development.md)
@@ -36,8 +38,6 @@ for configuration, credentials, demo mode and Docker Compose.
 | `src/utils/` | Common request assertions |
 | `tests/unit/` | Diagnostic rules and log decoding |
 | `tests/integration/` | HTTP API and local TLS provider fixtures |
-| `web/` | React client, kept with the backend for the bundled build |
-| `scripts/` | Offline preview generation |
 | `docs/` | Development and operational documentation |
 | `legacy/` | Inactive earlier source and static UI preserved for reference |
 
@@ -50,8 +50,8 @@ The legacy directory is excluded from the running application and Docker build.
 
 ```sh
 npm test
-npm run build
-npm run preview
+npm --prefix ../frontend run build
+npm --prefix ../frontend run preview
 ```
 
 The third command generates an offline HTML demo. Build artifacts, installed

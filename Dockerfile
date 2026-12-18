@@ -1,0 +1,22 @@
+FROM node:24-bookworm-slim AS frontend-build
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/index.html frontend/postcss.config.cjs frontend/vite.config.mjs ./
+COPY frontend/src ./src
+RUN npm run build
+
+FROM node:24-bookworm-slim AS backend-dependencies
+WORKDIR /app/backend
+COPY backend/package*.json ./
+RUN npm ci --omit=dev
+
+FROM node:24-bookworm-slim
+WORKDIR /app/backend
+COPY --from=backend-dependencies /app/backend/node_modules ./node_modules
+COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
+COPY backend/src ./src
+USER node
+ENV PORT=5000 BIND=0.0.0.0
+EXPOSE 5000
+CMD ["node","src/server.js"]

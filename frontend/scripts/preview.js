@@ -1,7 +1,7 @@
 // Offline demonstration. Uses the same built React application and simulated agents.
-const { samples, simulated } = require("../src/demo/samples");
-const { investigate } = require("../src/agents/investigate");
-const { redact } = require("../src/diagnostics/analyze");
+const { samples, simulated } = require("../../backend/src/demo/samples");
+const { investigate } = require("../../backend/src/agents/investigate");
+const { redact } = require("../../backend/src/diagnostics/analyze");
 const user = { demo: true, name: "Demo workspace" };
 const links = samples().map((c, i) => ({
   ...c,
@@ -55,12 +55,12 @@ window.relayPreview = async (path, body) => {
     };
   }
   if (op === "resources")
-    return { items: require("../src/demo/samples").sampleGroup(tab) };
+    return { items: require("../../backend/src/demo/samples").sampleGroup(tab) };
   if (op === "metrics") {
     const query = new URLSearchParams(path.split("?")[1]);
     const row = link.rows.find((r) => r.id === query.get("resource"));
     return {
-      points: require("../src/demo/samples").sampleSeries(
+      points: require("../../backend/src/demo/samples").sampleSeries(
         row,
         +query.get("minutes"),
       ),

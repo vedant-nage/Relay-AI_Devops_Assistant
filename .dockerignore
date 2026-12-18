@@ -1,0 +1,9 @@
+.git
+**/.git
+**/.env*
+**/.vault-key
+**/node_modules
+**/workspace.db*
+**/dist
+**/Relay-preview.html
+**/legacy

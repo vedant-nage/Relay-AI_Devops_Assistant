@@ -1,0 +1,64 @@
+# Relay · AI DevOps Copilot
+
+Relay helps developers inspect Docker, Kubernetes and AWS resources, identify
+likely causes of failures and review supported corrective actions.
+
+## Repository structure
+
+- [backend/](backend/README.md) — Express API, infrastructure providers,
+  diagnostics, monitoring, authentication and persistence.
+- [frontend/](frontend/README.md) — React dashboard, assistant interface,
+  monitoring views and offline demo.
+
+Each project has its own package manifest and lockfile. Shared deployment files
+(Dockerfile, docker-compose.yml and .env.example) are at the repository root.
+
+## Local development
+
+Use Node.js 24. From the repository root, install both projects.
+
+```sh
+npm --prefix backend ci
+npm --prefix frontend ci
+```
+
+Start the API in one terminal.
+
+```sh
+npm --prefix backend run dev
+```
+
+Start the React development server in another terminal.
+
+```sh
+npm --prefix frontend run dev
+```
+
+Open http://127.0.0.1:5173. The development server proxies API requests to
+http://127.0.0.1:5000 and keeps the backend's session and origin checks in place.
+
+## Production-style local run
+
+```sh
+npm --prefix backend test
+npm --prefix frontend run build
+npm --prefix backend start
+```
+
+Open http://127.0.0.1:5000. Express serves the compiled frontend from
+`frontend/dist/` alongside the API. The Docker Compose setup builds each
+project independently and packages the static client with the backend in one
+image. See [deployment and configuration](backend/docs/local-development.md).
+
+## Docker Compose
+
+From the repository root, copy `.env.example` to `.env`, set a unique
+32-byte hex `VAULT_KEY`, then run:
+
+```sh
+docker compose up --build
+```
+
+The backend and MongoDB are run by Compose. The frontend is built in its
+own build stage and served by the backend on port 5000. For a local backend
+without Docker, copy the environment example to `backend/.env` if needed.
