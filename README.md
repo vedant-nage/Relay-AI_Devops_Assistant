@@ -62,3 +62,5 @@ docker compose up --build
 The backend uses a dedicated database user with read/write access only to Relay. Existing unauthenticated MongoDB volumes need the migration described in [security documentation](backend/docs/security.md) before starting the updated Compose configuration. No volume should be deleted. The backend and MongoDB are run by Compose. The frontend is built in its
 own build stage and served by the backend on port 5000. For a local backend
 without Docker, copy the environment example to `backend/.env` if needed.
+
+See [read-only connection setup](backend/docs/delegated-access.md) for Docker pairing, AWS roles and Kubernetes service accounts.

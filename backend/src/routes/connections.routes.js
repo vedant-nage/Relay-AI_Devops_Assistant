@@ -21,13 +21,21 @@ function registerConnectionRoutes(app, { adapter, env, db }) {
       "Choose a provider.",
     );
     req.secretFilter.addCredentials(credentials);
-    const agent = adapter(kind, credentials, env);
+    const agent = credentials?.mode
+      ? require("../providers/delegated").delegated(
+          kind,
+          credentials,
+          req.user.id,
+          env,
+        )
+      : adapter(kind, credentials, env);
     await agent.inventory();
     const key = prior ? prior._id : uuid();
     const doc = {
       name: req.scrub(name.trim()),
       kind,
-      writable: kind !== "AWS" && writable === true,
+      paired: false,
+      writable: !credentials.mode && kind !== "AWS" && writable === true,
       secret: db.seal(credentials, req.user.id + key),
     };
     if (prior)

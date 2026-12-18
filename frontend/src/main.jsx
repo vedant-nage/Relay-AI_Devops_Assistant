@@ -278,8 +278,12 @@ const labels = {
   secretAccessKey: "Secret access key",
   sessionToken: "Session token (optional)",
 };
-function Connect({ edit, close, save, busy, err }) {
+function Connect({ edit, close, save, busy, err, user }) {
   const [kind, choose] = state(edit.kind || "Docker");
+  const [direct, setDirect] = state(false);
+  const [code, setCode] = state("");
+  const paired = !direct && kind === "Docker" && !edit._id;
+  const specialized = !direct && kind !== "Docker";
   const [pasteKey, setPasteKey] = state(false);
   const [keyError, setKeyError] = state("");
   const [reading, setReading] = state(false);
@@ -297,6 +301,13 @@ function Connect({ edit, close, save, busy, err }) {
           setKeyError("");
           setReading(true);
           try {
+            if (paired) {
+              const result = await api("docker/pair", { name });
+              setCode(result.code);
+              return;
+            }
+            if (specialized)
+              credentials.mode = kind === "AWS" ? "role" : "serviceAccount";
             if (kind === "Docker" && credentials.key instanceof File) {
               if (!credentials.key.size || credentials.key.size >= 32000) {
                 setKeyError(
@@ -323,8 +334,10 @@ function Connect({ edit, close, save, busy, err }) {
               credentials,
               writable: !!writable,
             });
-          } catch {
-            setKeyError("Could not read the private key file.");
+          } catch (error) {
+            setKeyError(
+              paired ? error.message : "Could not read the private key file.",
+            );
           } finally {
             setReading(false);
           }
@@ -343,7 +356,12 @@ function Connect({ edit, close, save, busy, err }) {
                 type="button"
                 key={k}
                 className={kind === k ? "active" : ""}
-                onClick={() => choose(k)}
+                onClick={() => {
+                  choose(k);
+                  setCode("");
+                  setDirect(false);
+                  setKeyError("");
+                }}
               >
                 {k}
               </button>
@@ -360,15 +378,57 @@ function Connect({ edit, close, save, busy, err }) {
             placeholder="e.g. Staging"
           />
         </label>
-        <p>
-          {kind === "AWS"
-            ? "Use scoped AWS credentials with EC2 read access. Temporary credentials also need a session token."
-            : "Use a reachable HTTPS endpoint enabled by your server administrator."}
-        </p>
-        <div key={kind}>
-          {fields[kind].map((f) => (
+        {(!edit._id || kind !== "Docker") && (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={direct}
+              onChange={(e) => {
+                setDirect(e.target.checked);
+                setCode("");
+                setKeyError("");
+              }}
+            />{" "}
+            Use existing direct credentials
+          </label>
+        )}
+        {paired ? (
+          <p>
+            Run <code>node backend/connector/docker.js</code> on your local
+            Docker host. Enter the one-time code there within five minutes. Only
+            pair with your own host.
+          </p>
+        ) : specialized ? (
+          kind === "AWS" ? (
+            <p>
+              Use a read-only IAM role. Your external ID is{" "}
+              <code>{user.id}</code>. The administrator must allow this role for
+              your account.
+            </p>
+          ) : (
+            <p>
+              Use a temporary relay-reader token for this namespace. Replace it
+              before expiry.
+            </p>
+          )
+        ) : (
+          <p>Use approved endpoints and scoped credentials.</p>
+        )}
+        {paired && code && (
+          <div>
+            <code style={{ overflowWrap: "anywhere" }}>{code}</code>
+            <p>After pairing, close this window and refresh Connections.</p>
+          </div>
+        )}
+        <div key={kind + direct}>
+          {(paired
+            ? []
+            : specialized && kind === "AWS"
+              ? ["region", "roleArn"]
+              : fields[kind]
+          ).map((f) => (
             <label key={f}>
-              {labels[f]}
+              {f === "roleArn" ? "IAM role ARN" : labels[f]}
               {kind === "Kubernetes" && f === "ca" ? " (optional)" : ""}
               {f === "key" ? (
                 <>
@@ -434,7 +494,7 @@ function Connect({ edit, close, save, busy, err }) {
             </label>
           ))}
         </div>
-        {kind !== "AWS" && (
+        {!specialized && !paired && kind !== "AWS" && (
           <label className="row">
             <input
               type="checkbox"
@@ -447,7 +507,7 @@ function Connect({ edit, close, save, busy, err }) {
         )}
         <div className="err">{keyError || err}</div>
         <button disabled={busy || reading} className="primary">
-          Test and save <ArrowRight />
+          {paired ? "Generate pairing code" : "Test and save"} <ArrowRight />
         </button>
       </form>
     </div>
@@ -1125,6 +1185,7 @@ function Desk({ user }) {
       </main>
       {edit && (
         <Connect
+          user={user}
           busy={busy}
           err={error}
           edit={edit}

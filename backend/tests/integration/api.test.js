@@ -347,3 +347,36 @@ test("known connection credential is removed from chat history and AI requests",
     /fixture-private|separate-value-482/,
   );
 });
+
+test("pairing is single-use, isolated, read-only and revocable", async (t) => {
+  const { a, b, client } = await fixture(t);
+  const cli = client();
+  await cli("docker/pair", { name: "host" }, 401);
+  const { code } = await a("docker/pair", { name: "host" });
+  const rows = [
+    {
+      id: "aaaaaaaaaaaa",
+      name: "worker",
+      state: "running",
+      signals: "OOMKilled",
+      password: "never-export",
+    },
+  ];
+  const { token } = await cli("docker/claim", { code, rows });
+  await cli("docker/claim", { code, rows }, 403);
+  const link = (await a("state")).links.find((l) => l.name === "host");
+  assert.equal(link.writable, false);
+  const route = "links/" + link._id;
+  await b(route, null, 404);
+  assert.doesNotMatch(JSON.stringify(await a(route)), /never-export/);
+  assert.equal(
+    (await a("log-analysis/" + link._id + "/aaaaaaaaaaaa")).rootCause,
+    "Memory pressure",
+  );
+  const auth = { authorization: "Bearer " + token };
+  await cli("docker/snapshot", { rows: [] }, 403);
+  await cli("docker/snapshot", { rows: [] }, 200, "POST", auth);
+  assert.equal((await a(route)).rows.length, 0);
+  await a(route, null, 200, "DELETE");
+  await cli("docker/snapshot", { rows }, 403, "POST", auth);
+});

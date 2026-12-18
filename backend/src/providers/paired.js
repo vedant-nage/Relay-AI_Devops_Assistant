@@ -1,0 +1,140 @@
+const { randomBytes } = require("node:crypto");
+const { hash, uuid } = require("../storage/store");
+const { ensure } = require("../utils/ensure");
+const { diagnose } = require("../diagnostics/analyze");
+const random = () => randomBytes(24).toString("hex");
+function normalize(rows) {
+  ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
+  return rows.map((r) => {
+    ensure(
+      /^[a-f0-9]{12,64}$/.test(r.id) &&
+        typeof r.id === "string" &&
+        typeof r.name === "string" &&
+        /^[\w.-]{1,128}$/.test(r.name) &&
+        [
+          "running",
+          "paused",
+          "created",
+          "exited",
+          "restarting",
+          "dead",
+          "removing",
+        ].includes(r.state),
+      "Invalid container.",
+    );
+    const point = { at: Date.now() };
+    for (const k of ["memory", "cpu", "bytes", "io"])
+      point[k] = Number.isFinite(r.point?.[k]) ? r.point[k] : null;
+    return {
+      row: {
+        id: r.id,
+        name: r.name,
+        type: "Container",
+        state: r.state,
+        detail: r.state,
+        issue: r.state !== "running" || r.issue === true,
+      },
+      point,
+      report: diagnose(
+        typeof r.signals === "string" ? r.signals.slice(0, 500) : "",
+      ),
+    };
+  });
+}
+function pairing(db) {
+  const pending = new Map(),
+    sessions = new Map();
+  function register(app) {
+    app.post("/api/docker/pair", async (req, res) => {
+      ensure(!req.user.demo, "Sign in with a real account.", 403);
+      const name = req.body?.name;
+      ensure(
+        typeof name === "string" && name.trim() && name.length < 50,
+        "Enter a connection name.",
+      );
+      const code = random(),
+        key = hash(code);
+      pending.set(key, {
+        owner: req.user.id,
+        name: name.trim(),
+        until: Date.now() + 300000,
+      });
+      setTimeout(() => pending.delete(key), 300000).unref();
+      res.json({ code });
+    });
+  }
+  function receive(app) {
+    app.post("/api/docker/claim", async (req, res) => {
+      const key = hash(String(req.body?.code || ""));
+      const request = pending.get(key);
+      pending.delete(key);
+      ensure(
+        request && request.until > Date.now(),
+        "Pairing code expired or already used.",
+        403,
+      );
+      const rows = normalize(req.body.rows);
+      const token = random(),
+        id = uuid(),
+        space = db.scope(request.owner);
+      const link = await space.add(
+        "link",
+        { kind: "Docker", name: request.name, writable: false, paired: true },
+        id,
+      );
+      const digest = hash(token);
+      sessions.set(digest, {
+        owner: request.owner,
+        id,
+        rev: link.rev,
+        rows,
+        at: Date.now(),
+      });
+      setTimeout(() => sessions.delete(digest), 8 * 3600000).unref();
+      res.json({ token });
+    });
+    app.post("/api/docker/snapshot", async (req, res) => {
+      const key = hash(
+        req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] || "",
+      );
+      const session = sessions.get(key);
+      ensure(session, "Pair again.", 403);
+      const link = await db.scope(session.owner).get("link", session.id);
+      ensure(
+        link?.paired && link.rev === session.rev,
+        "Connection revoked.",
+        403,
+      );
+      session.rows = normalize(req.body.rows);
+      session.at = Date.now();
+      res.json({});
+    });
+  }
+  function agent(owner, link) {
+    const session = [...sessions.values()].find(
+      (s) => s.id === link._id && s.owner === owner && s.rev === link.rev,
+    );
+    ensure(
+      session && Date.now() - session.at < 60000,
+      "Connector offline. Reconnect or pair again.",
+      503,
+    );
+    const get = (r) => session.rows.find((x) => x.row.id === r.id);
+    const unavailable = () =>
+      ensure(false, "This connector supports container monitoring only.");
+    return {
+      inventory: async () => session.rows.map((x) => x.row),
+      metric: async (r) => get(r).point,
+      inspect: async (r) => ({
+        ...get(r).report,
+        signal: r.state,
+        steps: ["Read sanitized connector snapshot"],
+      }),
+      logAnalysis: async (r) => get(r).report,
+      extra: unavailable,
+      group: unavailable,
+    };
+  }
+  return { register, receive, agent };
+}
+module.exports = { pairing };

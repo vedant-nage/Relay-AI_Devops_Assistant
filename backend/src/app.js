@@ -40,8 +40,11 @@ async function createApp(
   };
 
   registerRequestSession(app, { env, root, db });
+  const connector = require("./providers/paired").pairing(db);
+  connector.receive(app);
   registerAuthRoutes(app, { env, root, db, cookie });
-  registerWorkspace(app, { db, env, adapter, modelFetch, models });
+  registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
+  connector.register(app);
   registerWorkspaceRoutes(app, { root, cookie, models });
   registerConnectionRoutes(app, { adapter, env, db });
   registerMonitoringRoutes(app);

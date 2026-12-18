@@ -3,10 +3,10 @@ const { cloud } = require("../monitoring/metrics");
 const { EC2Client, DescribeInstancesCommand } = require("@aws-sdk/client-ec2");
 const { S3Client, ListBucketsCommand } = require("@aws-sdk/client-s3");
 const { STSClient, GetCallerIdentityCommand } = require("@aws-sdk/client-sts");
-function aws(c) {
+function aws(c, temporary) {
   const config = {
     region: c.region,
-    credentials: {
+    credentials: temporary || {
       accessKeyId: c.accessKeyId,
       secretAccessKey: c.secretAccessKey,
       sessionToken: c.sessionToken || undefined,

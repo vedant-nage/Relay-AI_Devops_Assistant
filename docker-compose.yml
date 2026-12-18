@@ -10,6 +10,7 @@ services:
       PORT: 5000
       MONGO_URL: mongodb://relay-app:${MONGO_APP_PASSWORD:?Generate a 32-byte hex MONGO_APP_PASSWORD in .env}@database:27017/relay?authSource=relay
       VAULT_KEY: ${VAULT_KEY:?Generate a 32-byte hex VAULT_KEY in .env}
+      RELAY_AWS_ROLES: ${RELAY_AWS_ROLES:-}
       AI_PROVIDER: ${AI_PROVIDER:-off}
       AI_CALL_LIMIT: ${AI_CALL_LIMIT:-10}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}

@@ -4,7 +4,10 @@ const { uuid } = require("../storage/store");
 const { simulated } = require("../demo/samples");
 const { createAI } = require("../services/model");
 const { hours } = require("../config/session");
-function registerWorkspace(app, { db, env, adapter, modelFetch, models }) {
+function registerWorkspace(
+  app,
+  { connector, db, env, adapter, modelFetch, models },
+) {
   app.use("/api", (req, res, next) => {
     ensure(req.user, "Sign in again.", 401);
     const { space, user } = req;
@@ -36,6 +39,7 @@ function registerWorkspace(app, { db, env, adapter, modelFetch, models }) {
     req.link = async (id) => {
       const link = await space.get("link", String(id));
       ensure(link, "Connection unavailable.", 404);
+      if (link.paired) return { link, agent: connector.agent(user.id, link) };
       const credentials = user.demo
         ? null
         : db.open(link.secret, user.id + link._id);
@@ -48,7 +52,14 @@ function registerWorkspace(app, { db, env, adapter, modelFetch, models }) {
               409,
             );
           })
-        : adapter(link.kind, credentials, env);
+        : credentials.mode
+          ? require("../providers/delegated").delegated(
+              link.kind,
+              credentials,
+              user.id,
+              env,
+            )
+          : adapter(link.kind, credentials, env);
       return { link, agent };
     };
     if (!user.demo && !models.has(user.id))
