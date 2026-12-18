@@ -1,3 +1,5 @@
+const { randomUUID } = require("node:crypto");
+const { createIncidentDelivery } = require("./incident-delivery");
 const { hash } = require("../storage/store");
 const { accountId } = require("../auth/password");
 const { diagnose } = require("../diagnostics/analyze");
@@ -20,9 +22,22 @@ const kindOf = (link, row) =>
         ? "Kubernetes deployment"
         : null;
 
-function createIncidentNotifications({ db, mail, env }) {
+function createIncidentNotifications({
+  db,
+  mail,
+  env,
+  autoDelivery = true,
+  now = Date.now,
+}) {
   const enabled = mail.enabled && env.INCIDENT_EMAIL_ALERTS === "true";
   const root = db.scope("auth");
+  const delivery = createIncidentDelivery({
+    db,
+    mail,
+    enabled,
+    auto: autoDelivery,
+    now,
+  });
   async function eligible(owner, key) {
     const account = await root.get("account", key);
     return account?.user.id === owner && account.emailVerifiedAt
@@ -82,6 +97,7 @@ function createIncidentNotifications({ db, mail, env }) {
         const oldHealth = old?.health || false;
         const oldFaults = old?.faults || [];
         const next = {
+          outbox: old?.outbox || [],
           health: oldHealth,
           faults: oldFaults,
           events: old?.events || [],
@@ -138,6 +154,27 @@ function createIncidentNotifications({ db, mail, env }) {
           break;
         const wasOpen = oldHealth || oldFaults.length > 0;
         const open = next.health || next.faults.length > 0;
+        if (open !== wasOpen) {
+          next.outbox = [
+            ...next.outbox,
+            {
+              id: randomUUID(),
+              createdAt: now(),
+              accountKey: key,
+              linkId: link._id,
+              linkRev: link.rev,
+              kind,
+              reference: reference(link, row),
+              event: open ? "incident" : "recovery",
+              reasons: [
+                next.health
+                  ? "Provider reported a health or readiness failure."
+                  : "",
+                ...next.faults,
+              ].filter(Boolean),
+            },
+          ];
+        }
         let saved;
         if (old) saved = await space.update(old, next);
         else {
@@ -150,38 +187,7 @@ function createIncidentNotifications({ db, mail, env }) {
           }
         }
         if (!saved) continue;
-        if (open !== wasOpen) {
-          const ref = reference(link, row);
-          const reasons = [
-            next.health
-              ? "Provider reported a health or readiness failure."
-              : "",
-            ...next.faults,
-          ].filter(Boolean);
-          mail.enqueue(async () => {
-            // Recheck verified ownership and connection revision at delivery time.
-            const account = await eligible(owner, key);
-            if (
-              !account ||
-              (await space.get("link", link._id))?.rev !== link.rev
-            )
-              return;
-            await mail.send({
-              to: account.user.name,
-              subject: open
-                ? "Relay incident detected"
-                : "Relay recovery observed",
-              text: [
-                kind + " · Reference: " + ref,
-                open
-                  ? "Relay observed a new incident."
-                  : "Relay observed positive recovery evidence for the previously tracked incident.",
-                ...reasons,
-                "Open Relay and match the alert reference in the resource list. This is not proof of complete application health.",
-              ].join("\n"),
-            });
-          });
-        }
+        if (open !== wasOpen) delivery.kick();
         break;
       }
     }
@@ -196,6 +202,8 @@ function createIncidentNotifications({ db, mail, env }) {
   }
   return {
     enabled,
+    flush: delivery.tick,
+    close: delivery.close,
     observe: safeObserve,
     async inventory(user, link, rows, at) {
       if (user.demo || link.paired) return;

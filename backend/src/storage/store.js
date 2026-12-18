@@ -40,7 +40,7 @@ async function database(env) {
       Buffer.concat([c.update(b.subarray(12, -16)), c.final()]).toString(),
     );
   }
-  let insert, read, list, page, take, replace, close;
+  let insert, read, list, page, take, replace, close, stagedAlerts, dueAlerts;
   if (env.MONGO_URL) {
     const { MongoClient } = require("mongodb"),
       client = await new MongoClient(env.MONGO_URL).connect();
@@ -48,6 +48,23 @@ async function database(env) {
     await col.createIndex({ owner: 1, type: 1, time: -1 });
     await col.createIndex({ owner: 1, type: 1, _id: 1 });
     await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
+    await col.createIndex({ type: 1, dueAt: 1, _id: 1 });
+    stagedAlerts = (n) =>
+      col
+        .find({ type: "incident-state", "outbox.0": { $exists: true } })
+        .sort({ _id: 1 })
+        .limit(n)
+        .toArray();
+    dueAlerts = (now, n) =>
+      col
+        .find({
+          type: "incident-email",
+          status: { $in: ["pending", "retrying", "sending"] },
+          dueAt: { $lte: now },
+        })
+        .sort({ dueAt: 1, _id: 1 })
+        .limit(n)
+        .toArray();
     insert = (x) => col.insertOne(x);
     read = (q) => col.findOne(q);
     list = (owner, type, n) =>
@@ -85,6 +102,23 @@ async function database(env) {
     const cleaner = setInterval(purge, 3600000);
     cleaner.unref();
     const unpack = (x) => x && JSON.parse(x.doc);
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS docs_alert_due ON docs(type,json_extract(doc,'$.dueAt'),id)",
+    );
+    stagedAlerts = (n) =>
+      db
+        .prepare(
+          "SELECT doc FROM docs WHERE type='incident-state' AND json_array_length(doc,'$.outbox')>0 ORDER BY id LIMIT ?",
+        )
+        .all(n)
+        .map(unpack);
+    dueAlerts = (now, n) =>
+      db
+        .prepare(
+          "SELECT doc FROM docs WHERE type='incident-email' AND json_extract(doc,'$.status') IN ('pending','retrying','sending') AND json_extract(doc,'$.dueAt')<=? ORDER BY json_extract(doc,'$.dueAt'),id LIMIT ?",
+        )
+        .all(now, n)
+        .map(unpack);
     insert = (x) =>
       db
         .prepare("INSERT INTO docs VALUES(?,?,?,?,?)")
@@ -152,6 +186,6 @@ async function database(env) {
         { ...row, ...patch, rev: uuid() },
       ),
   });
-  return { scope, seal, open, close };
+  return { scope, seal, open, close, stagedAlerts, dueAlerts };
 }
 module.exports = { database, hash, uuid };

@@ -84,13 +84,14 @@ function createEmail(env, injectedTransport) {
     setImmediate(drain);
     return true;
   }
-  async function send({ to, subject, text }) {
+  async function send({ to, subject, text, messageId }) {
     if (!validEmail(to)) throw Error("Invalid recipient");
     await transport.sendMail({
       from: { address: from },
       to: { address: to },
       subject,
       text,
+      ...(messageId ? { messageId } : {}),
       disableFileAccess: true,
       disableUrlAccess: true,
     });

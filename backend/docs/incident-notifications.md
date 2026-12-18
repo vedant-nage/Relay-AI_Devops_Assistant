@@ -1,4 +1,4 @@
-# Incident and recovery email alerts (Phase 5C)
+# Incident and recovery email alerts
 
 Set `INCIDENT_EMAIL_ALERTS=true` in Relay's private server environment
 (or the root Compose environment) after configuring and verifying SMTP.
@@ -46,17 +46,42 @@ or timed-out connection cannot verify recovery. Unknown, non-recoverable,
 truncated or aged-out evidence may leave an incident open; there is no manual
 incident resolution UI in this slice.
 
-## Delivery limitations
+## Durable delivery
 
-The existing bounded best-effort SMTP queue is used. Incident state is
-persistent, but **pending email delivery is not durable**. SMTP failure,
-queue saturation or a crash between state transition and enqueue can lose a
-notification. Duplicate observations deliberately do not resend it. Durable
-outbox delivery, retry/backoff, delivery history and user preferences are
-separate future work. The system does not promise exactly-once SMTP delivery.
-Use provider limits appropriate to your plan.
+The transition and its outbox entry are saved together. A background worker
+materializes a unique email job, then claims it using an atomic revision.
+Pending jobs and retry schedules survive restarts with SQLite or MongoDB
+storage. Failed SMTP attempts retry after 30 seconds, 2 minutes, 10 minutes
+and 30 minutes, with a maximum of five attempts. A five-minute lease allows
+another worker to recover a job interrupted while sending. Recipient verification
+and connection revision are rechecked at delivery time.
 
-Run `npm --prefix backend test` for isolated email transport and observation
-tests. No actual mail is sent by those tests. Before enabling on a real
-workspace, test the Brevo integration with a disposable account and a
-disposable container that has a health check.
+Notifications in the dashboard lists the latest 100 materialized jobs for
+the signed-in workspace, including pending, sending, retrying, sent, failed
+and cancelled states. A staged transition may appear after the next worker
+tick. No recipient address, arbitrary SMTP error, or raw provider data is
+returned in history. Account confirmation and password-reset emails still use
+their existing separate best-effort queue. There is no automatic history
+purge or manual resend yet.
+
+SMTP acceptance is not inbox delivery. A crash after SMTP acceptance but
+before recording success can cause a repeated email; the same message ID is
+reused for retries, but exactly-once delivery is not guaranteed. Retried
+notifications may arrive out of order. Monitor provider limits.
+
+## Verification
+
+Run `npm --prefix backend test` for isolated transport and observation tests.
+No real email is sent by the automated tests.
+
+After rotating any previously exposed SMTP keys and configuring your private
+backend/.env, run from the repository root:
+
+```sh
+npm --prefix backend run verify:incident-email
+```
+
+This deliberately sends two synthetic emails to MAIL_FROM using the configured
+SMTP server. It uses an in-memory database, no cloud connectors and no AI.
+Check your inbox (and spam folder) for both messages. It does not modify real
+workspace data. Enable alerts with INCIDENT_EMAIL_ALERTS=true when ready.

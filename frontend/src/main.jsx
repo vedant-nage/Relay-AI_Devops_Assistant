@@ -23,6 +23,7 @@ import {
   Menu,
   ShieldCheck,
   Activity,
+  Bell,
   Clock,
   Server,
   Container,
@@ -59,6 +60,7 @@ const names = [
   "Connections",
   "Approvals",
   "Activity",
+  "Notifications",
   "Settings",
 ];
 const icons = [
@@ -70,6 +72,7 @@ const icons = [
   Cable,
   ListChecks,
   History,
+  Bell,
   Settings2,
 ];
 const clock = (n) =>
@@ -819,6 +822,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
       chat: [],
       actions: [],
       history: [],
+      notifications: [],
       usage: {},
     }),
     [page, go] = state("Overview"),
@@ -834,7 +838,15 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
   const [initial, setInitial] = state(null),
     [live, trace] = state(null);
   const epoch = useRef(0);
-  const { links, chat, actions, history, usage } = data;
+  const {
+    links,
+    chat,
+    actions,
+    history,
+    usage,
+    notifications = [],
+    notificationEnabled,
+  } = data;
   const [thread, setThread] = state("main");
   const link = links.find((l) => l._id === selected) || links[0];
   async function refresh(full = true) {
@@ -1463,6 +1475,65 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
               )}
               {page === "Activity" && (
                 <div className="panel">{activity(history)}</div>
+              )}
+              {page === "Notifications" && (
+                <div className="panel">
+                  <h2>Incident email history</h2>
+                  <p>
+                    {notificationEnabled
+                      ? "Recent incident and recovery emails. Sent means accepted by the mail server."
+                      : "Incident email delivery is disabled for this workspace."}
+                  </p>
+                  {notifications.length ? (
+                    notifications.map((n) => (
+                      <div className="event" key={n._id}>
+                        <Bell />
+                        <div>
+                          <strong>
+                            {n.event === "incident"
+                              ? "Incident detected"
+                              : "Recovery observed"}{" "}
+                            · {n.kind}
+                          </strong>
+                          <p>
+                            Reference: {n.reference} · {n.attempts} attempt
+                            {n.attempts !== 1 ? "s" : ""}
+                          </p>
+                          <p>
+                            {{
+                              pending: "Pending",
+                              sending: "Sending",
+                              retrying: "Retry scheduled",
+                              sent: "Sent",
+                              failed: "Failed",
+                              cancelled: "Cancelled",
+                            }[n.status] || n.status}
+                            {n.status === "retrying" && n.dueAt
+                              ? " · Next try: " +
+                                new Date(n.dueAt).toLocaleString()
+                              : ""}
+                            {n.status === "failed"
+                              ? " · Attempts exhausted"
+                              : ""}
+                            {n.status === "cancelled"
+                              ? " · Recipient or connection changed"
+                              : ""}
+                          </p>
+                        </div>
+                        <time>{new Date(n.createdAt).toLocaleString()}</time>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="empty">
+                      <Bell />
+                      <h2>No incident emails yet</h2>
+                      <p>
+                        Delivery history appears when Relay detects an incident
+                        or its recovery.
+                      </p>
+                    </div>
+                  )}
+                </div>
               )}
               {page === "Settings" && (
                 <>

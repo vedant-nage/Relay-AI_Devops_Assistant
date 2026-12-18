@@ -113,7 +113,7 @@ test("paired snapshots notify once per incident, require matching recovery evide
   const { client, verified, alerts, waitUntil } = await setup(t);
   const user = await verified(),
     connector = client();
-  await verified("other@example.invalid");
+  const other = await verified("other@example.invalid");
   const { code } = await user("docker/pair", {
     name: "private-connection-label",
   });
@@ -175,7 +175,18 @@ test("paired snapshots notify once per incident, require matching recovery evide
     ],
   );
   assert.ok(alerts().every((m) => m.to.address === email));
-  const link = (await user("state")).links[0];
+  const state = await user("state");
+  assert.equal(state.notificationEnabled, true);
+  assert.equal(state.notifications.length, 3);
+  assert.ok(
+    state.notifications.every((n) => n.status === "sent" && n.attempts === 1),
+  );
+  assert.deepEqual((await other("state")).notifications, []);
+  assert.doesNotMatch(
+    JSON.stringify(state.notifications),
+    /private-connection-label|private-resource-label|never-send-fixture-secret|accountKey|linkId|claimToken|alert-owner@example.invalid/,
+  );
+  const link = state.links[0];
   const inventory = await user("links/" + link._id);
   assert.ok(alerts()[0].text.includes(inventory.rows[0].alertRef));
   assert.doesNotMatch(

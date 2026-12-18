@@ -38,8 +38,15 @@ async function createApp(
   });
   const app = express();
   app.locals.close = () => {
+    if (notifications.enabled)
+      return poller
+        .close()
+        .then(() => notifications.close())
+        .then(() => {
+          mail.close?.();
+          return db.close();
+        });
     mail.close?.();
-    if (notifications.enabled) return poller.close().then(() => db.close());
     return db.close();
   };
   app.disable("x-powered-by");
@@ -72,7 +79,7 @@ async function createApp(
   });
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
-  registerWorkspaceRoutes(app, { root, cookie, models });
+  registerWorkspaceRoutes(app, { root, cookie, models, notifications });
   registerConnectionRoutes(app, { adapter, env, db, notifications });
   registerMonitoringRoutes(app, notifications);
   registerRunTrace(app);
