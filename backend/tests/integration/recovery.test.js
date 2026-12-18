@@ -1,0 +1,232 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { createApp } = require("../../src/app");
+const { setTimeout: sleep } = require("node:timers/promises");
+const cfg = {
+  MEMORY: "true",
+  MAIL_FROM: "relay@example.invalid",
+  MAIL_LINK_ORIGIN: "http://127.0.0.1:5000",
+};
+const email = "person@example.invalid",
+  password = "initial-password-123",
+  verifiedPassword = "verified-password-456",
+  updatedPassword = "updated-password-789";
+async function fixture(t, env = {}, mail = true) {
+  const out = [];
+  const app = await createApp(
+    { ...cfg, ...env },
+    undefined,
+    undefined,
+    mail
+      ? {
+          async sendMail(message) {
+            out.push(message);
+          },
+        }
+      : undefined,
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  t.after(() => {
+    server.close();
+    app.locals.close();
+  });
+  function client() {
+    let cookie = "";
+    return async (path, data, status = 200) => {
+      const r = await fetch(
+        "http://127.0.0.1:" + server.address().port + "/api/" + path,
+        {
+          method: data ? "POST" : "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Copilot": "web",
+            cookie,
+          },
+          body: data ? JSON.stringify(data) : undefined,
+        },
+      );
+      if (r.headers.has("set-cookie"))
+        cookie = r.headers.get("set-cookie").split(";")[0];
+      const json = await r.json();
+      assert.equal(r.status, status, JSON.stringify(json));
+      return json;
+    };
+  }
+  async function message(action, index = 0) {
+    for (let i = 0; i < 150; i++) {
+      const matching = out.filter((x) => x.text.includes("/#" + action + "="));
+      if (matching[index])
+        return matching[index].text.match(
+          new RegExp("#" + action + "=([a-f0-9]{64})"),
+        )[1];
+      await sleep(10);
+    }
+    throw Error("Expected fixture email not received");
+  }
+  return { client, out, message };
+}
+const credentials = { email, password };
+const change = (token, p = updatedPassword) => ({
+  token,
+  password: p,
+  confirmPassword: p,
+});
+test("verification blocks unverified login, safely replaces initial password, and uses single-use link", async (t) => {
+  const { client, out, message } = await fixture(t);
+  const a = client();
+  const r = await a("auth/register", credentials, 202);
+  assert.equal(r.pending, true);
+  assert.equal((await a("session")).user, null);
+  await a("auth/login", credentials, 403);
+  const token = await message("verify");
+  assert.doesNotMatch(JSON.stringify(r), new RegExp(token));
+  await a("auth/verify-email", change(token, verifiedPassword));
+  await a("auth/verify-email", change(token), 400);
+  await a("auth/login", credentials, 401);
+  const user = await a("auth/login", { email, password: verifiedPassword });
+  assert.equal(user.emailVerified, true);
+  assert.equal((await a("session")).user.emailVerified, true);
+  assert.equal(out[0].to.address, email);
+  assert.doesNotMatch(
+    JSON.stringify(out),
+    new RegExp(password + "|" + verifiedPassword),
+  );
+});
+test("reset response is generic, duplicate sends suppressed, token scoped and all sessions revoked", async (t) => {
+  const { client, out, message } = await fixture(t);
+  const a = client(),
+    b = client(),
+    anon = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  await a("auth/login", { email, password: verifiedPassword });
+  await b("auth/login", { email, password: verifiedPassword });
+  assert.equal((await a("session")).user.emailVerified, true);
+  const known = await anon("auth/forgot-password", { email }, 202);
+  const unknown = await anon(
+    "auth/forgot-password",
+    { email: "unknown@example.invalid" },
+    202,
+  );
+  assert.deepEqual(known, unknown);
+  await anon("auth/forgot-password", { email }, 202);
+  const token = await message("reset");
+  await sleep(40);
+  assert.equal(out.filter((m) => m.text.includes("#reset=")).length, 1);
+  assert.doesNotMatch(JSON.stringify(known), new RegExp(token));
+  await anon("auth/verify-email", change(token), 400);
+  await anon(
+    "auth/reset-password",
+    { ...change(token), confirmPassword: "different-password" },
+    400,
+  );
+  await anon("auth/reset-password", change(token));
+  await anon("auth/reset-password", change(token), 400);
+  assert.equal((await a("session")).user, null);
+  assert.equal((await b("session")).user, null);
+  await a("state", null, 401);
+  await b("state", null, 401);
+  await a("auth/login", { email, password: verifiedPassword }, 401);
+  assert.equal(
+    (await a("auth/login", { email, password: updatedPassword })).emailVerified,
+    true,
+  );
+  for (
+    let i = 0;
+    i < 30 && !out.some((x) => x.subject === "Your Relay password was changed");
+    i++
+  )
+    await sleep(10);
+  assert.ok(out.some((x) => x.subject === "Your Relay password was changed"));
+});
+test("existing unverified workspaces cannot be recovered by mailbox alone", async (t) => {
+  const { client, out, message } = await fixture(t, {
+    REQUIRE_EMAIL_VERIFICATION: "false",
+  });
+  const a = client();
+  await a("auth/register", credentials);
+  const token = await message("verify");
+  await a("auth/forgot-password", { email }, 202);
+  await a("auth/verify-email", change(token), 400);
+  await a(
+    "auth/verify-email",
+    { ...change(token), currentPassword: "wrong-password-123" },
+    400,
+  );
+  await a("auth/verify-email", { ...change(token), currentPassword: password });
+  assert.equal((await a("session")).user, null);
+  assert.equal(
+    (await a("auth/login", { email, password: updatedPassword })).emailVerified,
+    true,
+  );
+  assert.equal(out.filter((m) => m.text.includes("#reset=")).length, 0);
+});
+test("expired verification and reset links are rejected even before storage cleanup", async (t) => {
+  const { client, message } = await fixture(t);
+  const a = client();
+  await a("auth/register", credentials, 202);
+  const token = await message("verify");
+  const base = Date.now();
+  const clock = t.mock.method(Date, "now", () => base + 61 * 60000);
+  await a("auth/verify-email", change(token), 400);
+  clock.mock.restore();
+  // The first verification token was never usable after expiry.
+  assert.equal((await a("session")).user, null);
+});
+test("expired reset token and simultaneous redemption cannot change a password twice", async (t) => {
+  const { client, message } = await fixture(t);
+  const a = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  await a("auth/forgot-password", { email }, 202);
+  const token = await message("reset");
+  const base = Date.now();
+  const clock = t.mock.method(Date, "now", () => base + 16 * 60000);
+  await a("auth/reset-password", change(token), 400);
+  await a("auth/forgot-password", { email }, 202);
+  const next = await message("reset", 1);
+  const result = await Promise.allSettled([
+    a("auth/reset-password", change(next)),
+    a("auth/reset-password", change(next, "different-password-789")),
+  ]);
+  assert.equal(result.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(result.filter((x) => x.status === "rejected").length, 1);
+  clock.mock.restore();
+});
+test("email off preserves development login and recovery is unavailable", async (t) => {
+  const { client } = await fixture(t, {}, false);
+  const a = client();
+  assert.equal((await a("session")).emailEnabled, false);
+  assert.equal((await a("auth/register", credentials)).emailVerified, false);
+  await a("auth/forgot-password", { email }, 503);
+  await assert.rejects(
+    createApp({ MEMORY: "true", REQUIRE_EMAIL_VERIFICATION: "true" }),
+    /SMTP/,
+  );
+});
+
+test("a successful reset invalidates other outstanding links for the same account", async (t) => {
+  const { client, message } = await fixture(t);
+  const a = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  await a("auth/forgot-password", { email }, 202);
+  const first = await message("reset");
+  const base = Date.now();
+  const clock = t.mock.method(Date, "now", () => base + 61000);
+  await a("auth/forgot-password", { email }, 202);
+  const second = await message("reset", 1);
+  await a("auth/reset-password", change(first));
+  await a("auth/reset-password", change(second), 400);
+  clock.mock.restore();
+});

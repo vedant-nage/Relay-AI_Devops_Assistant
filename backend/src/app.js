@@ -7,6 +7,8 @@ const { registerWorkspace } = require("./middleware/workspace");
 const { registerRunTrace } = require("./middleware/run-trace");
 const { handleError } = require("./middleware/errors");
 const { registerAuthRoutes } = require("./routes/auth.routes");
+const { createEmail } = require("./services/email");
+const { createRecovery } = require("./auth/recovery");
 const { registerWorkspaceRoutes } = require("./routes/workspace.routes");
 const { registerConnectionRoutes } = require("./routes/connections.routes");
 const { registerMonitoringRoutes } = require("./routes/monitoring.routes");
@@ -16,12 +18,17 @@ async function createApp(
   env = process.env,
   adapter = connect,
   modelFetch = fetch,
+  emailTransport,
 ) {
+  const mail = createEmail(env, emailTransport);
   const db = await database(env),
     root = db.scope("auth"),
     models = new Map();
   const app = express();
-  app.locals.close = db.close;
+  app.locals.close = () => {
+    mail.close?.();
+    return db.close();
+  };
   app.disable("x-powered-by");
   app.use(
     helmet({
@@ -39,10 +46,17 @@ async function createApp(
     path: "/",
   };
 
-  registerRequestSession(app, { env, root, db });
+  registerRequestSession(app, { env, root, db, mail });
   const connector = require("./providers/paired").pairing(db);
   connector.receive(app);
-  registerAuthRoutes(app, { env, root, db, cookie });
+  registerAuthRoutes(app, {
+    env,
+    root,
+    db,
+    cookie,
+    mail,
+    recovery: createRecovery(root, mail, cookie),
+  });
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
   registerWorkspaceRoutes(app, { root, cookie, models });

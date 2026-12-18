@@ -72,3 +72,5 @@ Run `node lab/start.js` with local Docker Compose for the [ten-scenario testing 
 See [diagnostics and recovery](backend/docs/diagnostics.md) for supported log formats, failure classification and verification limits.
 
 See [optional AI-assisted incident analysis](backend/docs/ai-assistance.md) for the reviewed, bounded multi-resource workflow and model usage limits. AI remains off by default.
+
+See [account verification and recovery](backend/docs/account-security.md) for SMTP configuration and the existing-account migration procedure.

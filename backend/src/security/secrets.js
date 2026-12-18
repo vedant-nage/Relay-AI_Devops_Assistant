@@ -17,7 +17,14 @@ function createSecretFilter(env = {}) {
       for (const line of value.split(/\r?\n/))
         if (line.length >= 16 && !line.startsWith("-----")) values.add(line);
   }
-  for (const key of ["VAULT_KEY", "GROQ_API_KEY", "INVITE_CODE", "MONGO_URL"])
+  for (const key of [
+    "VAULT_KEY",
+    "GROQ_API_KEY",
+    "INVITE_CODE",
+    "MONGO_URL",
+    "SMTP_PASSWORD",
+    "SMTP_USER",
+  ])
     add(env[key]);
   try {
     if (env.MONGO_URL) {

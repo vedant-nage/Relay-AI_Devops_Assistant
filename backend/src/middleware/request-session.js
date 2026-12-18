@@ -2,7 +2,8 @@ const { rateLimit } = require("express-rate-limit");
 const { hash } = require("../storage/store");
 const { ensure } = require("../utils/ensure");
 const { hours } = require("../config/session");
-function registerRequestSession(app, { env, root, db }) {
+const { accountId, version, publicUser } = require("../auth/password");
+function registerRequestSession(app, { env, root, db, mail }) {
   app.use(
     "/api",
     rateLimit({ windowMs: 60000, limit: 240 }),
@@ -23,8 +24,21 @@ function registerRequestSession(app, { env, root, db }) {
       req.sid = sid;
       const session = await root.get("session", sid);
       if (session && Date.now() - session.time < hours) {
-        req.user = session.user;
-        req.space = db.scope(req.user.id);
+        if (session.user.demo) req.user = session.user;
+        else {
+          const account = await root.get(
+            "account",
+            accountId(session.user.name),
+          );
+          if (
+            account &&
+            account.user.id === session.user.id &&
+            version(account) === (session.authVersion || null) &&
+            (!mail.required || account.emailVerifiedAt)
+          )
+            req.user = publicUser(account);
+        }
+        if (req.user) req.space = db.scope(req.user.id);
       }
       next();
     },

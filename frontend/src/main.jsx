@@ -154,15 +154,36 @@ function Network() {
     </svg>
   );
 }
-function Login({ session, onLogin }) {
-  const [mode, set] = state("login"),
+function Login({ session, onLogin, accountLink, onAccountLinkDone }) {
+  const [mode, set] = state(accountLink?.action || "login"),
     [err, error] = state(""),
+    [notice, setNotice] = state(""),
     [busy, wait] = state(false);
+  const linkMode = mode === "reset" || mode === "verify";
+  const requestMode = mode === "forgot" || mode === "resend";
+  function switchMode(next) {
+    set(next);
+    error("");
+    setNotice("");
+  }
   async function submit(action, data) {
     wait(true);
     error("");
     try {
-      onLogin(await api("auth/" + action, data));
+      const route =
+        {
+          forgot: "forgot-password",
+          resend: "resend-verification",
+          reset: "reset-password",
+          verify: "verify-email",
+        }[action] || action;
+      if (linkMode) data.token = accountLink?.token;
+      const result = await api("auth/" + route, data);
+      if (result.pending || result.message) {
+        if (linkMode) onAccountLinkDone();
+        if (linkMode || result.pending) set("login");
+        setNotice(result.message);
+      } else onLogin(result);
     } catch (e) {
       error(e.message);
     } finally {
@@ -200,41 +221,114 @@ function Login({ session, onLogin }) {
           <div className="onlymobile">
             <Mark />
           </div>
-          <h1>{mode === "login" ? "Welcome back" : "Create your workspace"}</h1>
+          <h1>
+            {
+              {
+                login: "Welcome back",
+                register: "Create your workspace",
+                forgot: "Reset your password",
+                resend: "Verify your email",
+                reset: "Choose a new password",
+                verify: "Complete your account verification",
+              }[mode]
+            }
+          </h1>
           <p>
-            {mode === "login"
-              ? "Sign in to your infrastructure workspace."
-              : "Start by connecting one environment."}
+            {
+              {
+                login: "Sign in to your infrastructure workspace.",
+                register: "Start by connecting one environment.",
+                forgot:
+                  "We’ll send a reset link to your verified account email.",
+                resend: "Request a new verification link.",
+                reset: "Choose a password for your Relay account.",
+                verify:
+                  "Choose your password to confirm ownership of this email.",
+              }[mode]
+            }
           </p>
-          <label>
-            Email
-            <input
-              type="email"
-              required
-              name="email"
-              placeholder="you@company.com"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              minLength="10"
-              required
-              placeholder="At least 10 characters"
-            />
-          </label>
+          {!linkMode && (
+            <label>
+              Email
+              <input
+                key={mode + "email"}
+                type="email"
+                required
+                name="email"
+                autoComplete="email"
+                placeholder="you@company.com"
+              />
+            </label>
+          )}
+          {!requestMode && (
+            <label>
+              {linkMode ? "New password" : "Password"}
+              <input
+                key={mode + "password"}
+                name="password"
+                type="password"
+                minLength="10"
+                maxLength="256"
+                required
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+                placeholder="At least 10 characters"
+              />
+            </label>
+          )}
+          {linkMode && (
+            <label>
+              Confirm new password
+              <input
+                name="confirmPassword"
+                type="password"
+                minLength="10"
+                maxLength="256"
+                required
+                autoComplete="new-password"
+              />
+            </label>
+          )}
+          {mode === "verify" && (
+            <label>
+              Existing password (only if you previously used this workspace)
+              <input
+                name="currentPassword"
+                type="password"
+                autoComplete="current-password"
+                maxLength="256"
+              />
+            </label>
+          )}
           {session.invite && mode === "register" && (
             <label>
               Invitation code
               <input name="invite" required />
             </label>
           )}
-          <button disabled={busy} className="primary">
-            {mode === "login" ? "Sign in" : "Create account"} <ArrowRight />
+          {requestMode && !session.emailEnabled && (
+            <p className="err">
+              Email delivery is not configured on this server.
+            </p>
+          )}
+          <button
+            disabled={busy || (requestMode && !session.emailEnabled)}
+            className="primary"
+          >
+            {
+              {
+                login: "Sign in",
+                register: "Create account",
+                forgot: "Send reset link",
+                resend: "Send verification link",
+                reset: "Update password",
+                verify: "Verify and set password",
+              }[mode]
+            }{" "}
+            <ArrowRight />
           </button>
-          {session.demo && (
+          {session.demo && mode === "login" && (
             <button
               type="button"
               disabled={busy}
@@ -243,19 +337,47 @@ function Login({ session, onLogin }) {
               Explore demo workspace
             </button>
           )}
-          <div className="err">{err}</div>
-          <button
-            className="plain"
-            type="button"
-            onClick={() => {
-              set(mode === "login" ? "register" : "login");
-              error("");
-            }}
-          >
-            {mode === "login"
-              ? "New here? Create an account"
-              : "Already registered? Sign in"}
-          </button>
+          {notice && <p role="status">{notice}</p>}
+          {err && (
+            <div role="alert" className="err">
+              {err}
+            </div>
+          )}
+          {mode === "login" ? (
+            <>
+              <button
+                type="button"
+                className="plain"
+                onClick={() => switchMode("forgot")}
+              >
+                Forgot password?
+              </button>
+              {session.emailEnabled && (
+                <button
+                  type="button"
+                  className="plain"
+                  onClick={() => switchMode("resend")}
+                >
+                  Resend verification email
+                </button>
+              )}
+              <button
+                className="plain"
+                type="button"
+                onClick={() => switchMode("register")}
+              >
+                New here? Create an account
+              </button>
+            </>
+          ) : (
+            <button
+              className="plain"
+              type="button"
+              onClick={() => switchMode("login")}
+            >
+              Back to sign in
+            </button>
+          )}
         </form>
       </main>
     </div>
@@ -1163,6 +1285,11 @@ function Desk({ user }) {
               {page === "Settings" && (
                 <div className="panel">
                   <h2>{user.name}</h2>
+                  {!user.demo && (
+                    <p>
+                      Email · {user.emailVerified ? "Verified" : "Not verified"}
+                    </p>
+                  )}
                   <p>Model provider · {usage.provider}</p>
                   <p>
                     {usage.calls} of {usage.limit} calls this server session ·{" "}
@@ -1207,7 +1334,13 @@ function Desk({ user }) {
 }
 function App() {
   const [session, set] = state(null);
+  const [accountLink, setAccountLink] = state(() => {
+    const match = location.hash.match(/^#(reset|verify)=([a-f0-9]{64})$/);
+    return match ? { action: match[1], token: match[2] } : null;
+  });
   effect(() => {
+    if (accountLink)
+      history.replaceState(null, "", location.pathname + location.search);
     api("session")
       .then(set)
       .catch(() => set({ failed: true }));
@@ -1217,10 +1350,21 @@ function App() {
     return (
       <p>Unable to open the workspace. Check the application URL and reload.</p>
     );
-  return session.user ? (
+  return session.user && !accountLink ? (
     <Desk user={session.user} />
   ) : (
-    <Login session={session} onLogin={(user) => set({ ...session, user })} />
+    <Login
+      session={session}
+      accountLink={accountLink}
+      onAccountLinkDone={() => {
+        setAccountLink(null);
+        set({ ...session, user: null });
+      }}
+      onLogin={(user) => {
+        setAccountLink(null);
+        set({ ...session, user });
+      }}
+    />
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
