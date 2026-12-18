@@ -52,7 +52,16 @@ async function database(env) {
       Buffer.concat([c.update(b.subarray(12, -16)), c.final()]).toString(),
     );
   }
-  let insert, read, list, page, take, replace, close, stagedAlerts, dueAlerts;
+  let insert,
+    read,
+    list,
+    page,
+    take,
+    replace,
+    close,
+    stagedAlerts,
+    dueAlerts,
+    membershipsFor;
   if (env.MONGO_URL) {
     const { MongoClient } = require("mongodb"),
       client = await new MongoClient(env.MONGO_URL).connect();
@@ -64,10 +73,13 @@ async function database(env) {
       await col.createIndex({ owner: 1, type: 1, _id: 1 });
       await col.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
       await col.createIndex({ type: 1, dueAt: 1, _id: 1 });
+      await col.createIndex({ type: 1, memberId: 1 });
     } catch (error) {
       await client.close();
       throw error;
     }
+    membershipsFor = (id) =>
+      col.find({ type: "workspace-member", memberId: id }).limit(100).toArray();
     stagedAlerts = (n) =>
       col
         .find({ type: "incident-state", "outbox.0": { $exists: true } })
@@ -112,6 +124,25 @@ async function database(env) {
     db.exec(
       "CREATE INDEX IF NOT EXISTS docs_by_scope_id ON docs(owner,type,id)",
     );
+    // Database-level defense in depth for SQLite: indexed tenant identity and
+    // the serialized row must agree, and ownership cannot be reassigned.
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS docs_identity_insert BEFORE INSERT ON docs
+      WHEN NEW.id IS NULL OR NEW.owner IS NULL OR NEW.type IS NULL OR NEW.time IS NULL
+        OR json_extract(NEW.doc,'$._id') IS NOT NEW.id
+        OR json_extract(NEW.doc,'$.owner') IS NOT NEW.owner
+        OR json_extract(NEW.doc,'$.type') IS NOT NEW.type
+        OR json_extract(NEW.doc,'$.time') IS NOT NEW.time
+      BEGIN SELECT RAISE(ABORT, 'Inconsistent document identity'); END;
+      CREATE TRIGGER IF NOT EXISTS docs_identity_update BEFORE UPDATE ON docs
+      WHEN NEW.id IS NOT OLD.id OR NEW.owner IS NOT OLD.owner
+        OR NEW.type IS NOT OLD.type OR NEW.time IS NOT OLD.time
+        OR json_extract(NEW.doc,'$._id') IS NOT NEW.id
+        OR json_extract(NEW.doc,'$.owner') IS NOT NEW.owner
+        OR json_extract(NEW.doc,'$.type') IS NOT NEW.type
+        OR json_extract(NEW.doc,'$.time') IS NOT NEW.time
+      BEGIN SELECT RAISE(ABORT, 'Immutable document identity'); END;
+    `);
     function purge() {
       db.exec(
         "DELETE FROM docs WHERE json_extract(doc,'$.expireAt') IS NOT NULL AND json_extract(doc,'$.expireAt') < strftime('%Y-%m-%dT%H:%M:%fZ','now')",
@@ -135,6 +166,16 @@ async function database(env) {
     db.exec(
       "CREATE INDEX IF NOT EXISTS docs_alert_due ON docs(type,json_extract(doc,'$.dueAt'),id)",
     );
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS docs_membership ON docs(type,json_extract(doc,'$.memberId'))",
+    );
+    membershipsFor = (id) =>
+      db
+        .prepare(
+          "SELECT id,owner,type,time,doc FROM docs WHERE type='workspace-member' AND json_extract(doc,'$.memberId')=? LIMIT 100",
+        )
+        .all(id)
+        .map(unpack);
     stagedAlerts = (n) =>
       db
         .prepare(
@@ -243,6 +284,14 @@ async function database(env) {
       },
     };
   };
-  return { scope, seal, open, close, stagedAlerts, dueAlerts };
+  return {
+    scope,
+    seal,
+    open,
+    close,
+    stagedAlerts,
+    dueAlerts,
+    membershipsFor: (id) => membershipsFor(identity(id)),
+  };
 }
 module.exports = { database, hash, uuid, assertMongoRestoreReady };

@@ -12,12 +12,14 @@ function registerWorkspaceRoutes(app, { root, cookie, models, notifications }) {
       space.all("incident-email", 100),
     ]);
     await req.loadCredentialFilter();
+    await req.assertSession();
     res.json({
+      workspaceRole: req.workspaceRole,
       links: links.map(({ _id, name, kind, writable, time }) => ({
         _id,
         name,
         kind,
-        writable,
+        writable: req.workspaceRole === "owner" && writable,
         time,
       })),
       history,
@@ -49,7 +51,11 @@ function registerWorkspaceRoutes(app, { root, cookie, models, notifications }) {
       ),
       actions: actions
         .filter(
-          (a) => a.until > Date.now() && a.authVersion === req.authVersion,
+          (a) =>
+            req.workspaceRole === "owner" &&
+            a.until > Date.now() &&
+            [undefined, "pending", "checking"].includes(a.status) &&
+            a.authVersion === req.authVersion,
         )
         .map(({ authVersion, ...action }) => action),
       chat: chat

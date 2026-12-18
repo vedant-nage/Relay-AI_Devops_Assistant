@@ -132,7 +132,13 @@ function registerAssistantRoutes(app) {
           result.steps = ["Model selected " + intent, ...(result.steps || [])];
         }
       } else
-        result = await investigate({ agent, link, message, last, propose });
+        result = await investigate({
+          agent,
+          link,
+          message,
+          last,
+          propose: req.workspaceRole === "owner" ? propose : null,
+        });
     } catch (e) {
       await req.audit("Request failed", link.name);
       if (e.message === "AI call budget reached") ensure(false, e.message, 429);
@@ -144,10 +150,12 @@ function registerAssistantRoutes(app) {
         );
       throw e;
     }
+    await req.assertSession();
     const row = await req.space.add(
       "chat",
       req.scrub({
         ...result,
+        actor: req.user.id,
         evidenceVersion: 1,
         trace: req.trace,
         thread,

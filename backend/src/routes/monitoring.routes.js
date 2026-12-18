@@ -14,13 +14,15 @@ function registerMonitoringRoutes(app, notifications) {
     const report = req.user.demo
       ? await agent.inspect(row)
       : await agent.logAnalysis(row);
-    await notifications.logs(
-      req.user,
-      link,
-      { ...row, health: undefined },
-      report,
-      at,
-    );
+    await req.assertSession();
+    if (req.workspaceRole === "owner")
+      await notifications.logs(
+        req.user,
+        link,
+        { ...row, health: undefined },
+        report,
+        at,
+      );
     // Emit only derived labels. No raw logs or environment values.
     res.set("Cache-Control", "no-store").json({
       at: Date.now(),
@@ -49,17 +51,19 @@ function registerMonitoringRoutes(app, notifications) {
         points: sampleSeries(row, minutes),
         source: "Simulated telemetry",
       });
-    if (link.kind === "AWS")
-      return res.json({
-        points: await agent.metric(row, minutes),
-        source: "CloudWatch",
-      });
+    if (link.kind === "AWS") {
+      await req.assertSession();
+      const points = await agent.metric(row, minutes);
+      await req.assertSession();
+      return res.json({ points, source: "CloudWatch" });
+    }
     const key = "series-" + hash(link._id + ":" + link.rev + ":" + row.id);
     const latest = (await req.space.all(key, 1))[0];
     let warning = "";
     if (!latest || Date.now() - latest.time >= 55000) {
       try {
         const point = await agent.metric(row);
+        await req.assertSession();
         await req.space.add(key, { point }, uuid(), 7 * 86400000);
       } catch {
         warning =
@@ -70,6 +74,7 @@ function registerMonitoringRoutes(app, notifications) {
     const points = rates(samples.map((r) => r.point).reverse()).filter(
       (r) => r.at >= Date.now() - minutes * 60000,
     );
+    await req.assertSession();
     res.json({
       points,
       warning,

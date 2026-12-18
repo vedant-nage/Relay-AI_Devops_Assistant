@@ -4,7 +4,9 @@ const { traceRun } = require("../monitoring/trace");
 function registerRunTrace(app) {
   const runs = new Map();
   app.get("/api/runs/:id", (req, res) => {
-    const trace = runs.get(req.user.id + ":" + req.params.id);
+    const trace = runs.get(
+      req.user.id + ":" + req.workspaceUser.id + ":" + req.params.id,
+    );
     res.json({ trace: trace || [] });
   });
   app.use(["/api/chat", "/api/actions"], (req, res, next) => {
@@ -13,7 +15,7 @@ function registerRunTrace(app) {
       typeof runId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(runId),
       "Invalid run.",
     );
-    const key = req.user.id + ":" + runId;
+    const key = req.user.id + ":" + req.workspaceUser.id + ":" + runId;
     ensure(!runs.has(key), "Run already started.", 409);
     const trace = [];
     runs.set(key, trace);

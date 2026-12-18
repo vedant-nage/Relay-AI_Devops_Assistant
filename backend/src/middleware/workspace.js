@@ -20,7 +20,7 @@ function registerWorkspace(
   }
   app.use("/api", (req, res, next) => {
     ensure(req.user, "Sign in again.", 401);
-    const { space, user } = req;
+    const { space, workspaceUser: user } = req;
     const filter = createSecretFilter(env);
     req.secretFilter = filter;
     req.scrub = filter.scrub;
@@ -42,7 +42,7 @@ function registerWorkspace(
     req.audit = (action, label, detail = "") =>
       space.add(
         "audit",
-        filter.scrub({ action, label, detail }),
+        filter.scrub({ action, label, detail, actor: req.user.id }),
         uuid(),
         user.demo ? hours : 0,
       );
@@ -51,7 +51,10 @@ function registerWorkspace(
       const link = await space.get("link", id);
       ensure(link, "Connection unavailable.", 404);
       if (link.paired)
-        return { link, agent: connector.agent(user.id, link, req.authVersion) };
+        return {
+          link,
+          agent: connector.agent(user.id, link, req.workspaceVersion),
+        };
       const credentials = user.demo
         ? null
         : db.open(link.secret, user.id + link._id);
@@ -74,14 +77,17 @@ function registerWorkspace(
           : adapter(link.kind, credentials, env);
       return { link, agent };
     };
-    if (!user.demo && !models.has(user.id)) {
+    if (!user.demo && req.workspaceRole === "owner" && !models.has(user.id)) {
       const ai = modelConfigured
         ? createAI(env, modelFetch, budget)
         : createAI({});
       if (!modelConfigured) ai.stats.configurationError = true;
       models.set(user.id, ai);
     }
-    req.ai = user.demo ? createAI({}) : models.get(user.id);
+    req.ai =
+      user.demo || req.workspaceRole !== "owner"
+        ? createAI({})
+        : models.get(user.id);
     next();
   });
 }

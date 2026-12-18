@@ -211,7 +211,10 @@ function sanitizeRestoredDocument(doc, now = Date.now()) {
   // A backup may predate a logout, password reset, approved action or delivery.
   // Restoring those transient records could reactivate revoked sessions or send
   // duplicate mail. Preserve durable account, link and incident history only.
-  if (["session", "account-link", "action"].includes(doc.type)) return null;
+  if (
+    ["session", "account-link", "action", "workspace-member"].includes(doc.type)
+  )
+    return null;
   if (
     doc.type === "incident-state" &&
     Array.isArray(doc.outbox) &&

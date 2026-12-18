@@ -67,11 +67,16 @@ workflow. Keep both keys in secure storage, separate from off-host backups.
 ## Tenant authorization
 
 Each registered account owns an independent workspace. Organization is a profile
-label, not a shared membership or authorization role. Browser sessions resolve
-the account server-side; request bodies cannot select the workspace. Demo
+label, not an authorization role. The account owner can explicitly share their
+workspace with other registered accounts using the teammate’s Relay account ID.
+Browser sessions resolve the account server-side; selected workspace headers are
+validated against a durable grant on every request. Request bodies cannot
+select the workspace. Demo
 sessions use separate simulated workspaces. Database lookups and mutations
 require the tenant, document type and identifier. Document identity is immutable,
-and updates use revision-based compare-and-swap. Incident polling and email
+and updates use revision-based compare-and-swap. SQLite also enforces immutable
+indexed identity and serialized-document consistency through database triggers.
+Incident polling and email
 delivery recheck the account and connection ownership before using credentials
 or sending an alert.
 
@@ -80,11 +85,15 @@ and credential version, an unchanged writable connection, and a matching
 resource identity and state. Only Docker restart and Kubernetes deployment
 scaling (1–20 replicas) are permitted. Credential replacement, removal or a
 password change invalidates outstanding proposals; request a fresh proposal.
-A session and connection are rechecked immediately before dispatch, but an
-operation already dispatched to an external provider cannot be recalled.
+A session and connection are rechecked immediately before dispatch. Owners may
+cancel a pending proposal or one undergoing inventory checks. A compare-and-swap
+transitions it to dispatching, after which cancellation is refused. An operation
+already dispatched to an external provider cannot be recalled. Failed verification
+is not proof that the provider did not execute the action; do not automatically
+retry it.
 
-This is application-level isolation in a shared database, not separate databases
-or organization RBAC. The provider still decides what infrastructure a supplied
+This is scoped application authorization in a shared database, not separate
+physical databases or independent database credentials for each tenant. The provider still decides what infrastructure a supplied
 credential can access; use separately scoped credentials and do not share
 unrestricted Docker certificates or Kubernetes credentials among untrusted
 accounts. Delegated Kubernetes service accounts are further restricted by Relay
@@ -92,3 +101,24 @@ to namespace reads even if their cluster permissions are broader. Existing
 Docker pairing sessions are revoked when the account password changes; unclaimed
 pairing codes are also invalidated on logout. Established read-only collectors
 continue across browser logout until their own expiry or revocation.
+
+### Team roles
+
+Open Settings → Team access. Share your account ID with a trusted workspace owner.
+The owner enters the ID, a display label, and a role. Select a shared workspace
+from the sidebar. Grants can be changed or revoked by the owning account only.
+
+| Role | Permissions |
+| --- | --- |
+| Owner | Full personal workspace access, team management, connectors, approved remediation |
+| Viewer | Shared inventory, logs, metrics, history and notification status |
+| Analyst | Viewer permissions plus local investigations, without AI model calls or remediation |
+
+Grant access only to trusted teammates: historical chat and derived evidence are
+shared. Grants are direct, not invitations by email, and account IDs must be
+exchanged through a trusted channel. New requests fail after revocation.
+In-flight provider reads cannot necessarily be aborted, but server-side checks
+withhold results when revocation is observed. Previously delivered data cannot
+be recalled. Restores discard team grants; the owner must review and grant them
+again. A separate physical database per tenant would require an explicit
+provisioning and migration design; the shared database remains in use.

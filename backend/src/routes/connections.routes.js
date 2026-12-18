@@ -62,7 +62,9 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
     const at = Date.now();
     const { agent, link } = await req.link(req.params.id);
     const rows = await agent.inventory();
-    await notifications.inventory(req.user, link, rows, at);
+    await req.assertSession();
+    if (req.workspaceRole === "owner")
+      await notifications.inventory(req.user, link, rows, at);
     res.json({
       rows: rows.map((row) => ({
         ...row,
@@ -81,6 +83,7 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
       "Use AWS inventory or list buckets in Assistant.",
     );
     const items = req.user.demo ? sampleGroup(tab) : await agent.group(tab);
+    await req.assertSession();
     res.json({ items });
   });
 }

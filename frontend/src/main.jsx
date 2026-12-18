@@ -37,11 +37,25 @@ import {
 import "@fontsource-variable/inter";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./style.css";
+const workspaceSelection = () =>
+  new URLSearchParams(location.search).get("workspace") || "";
+function switchWorkspace(id) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set("workspace", id);
+  else url.searchParams.delete("workspace");
+  location.assign(url);
+}
 async function api(path, data, method) {
   if (window.relayPreview) return window.relayPreview(path, data, method);
   const res = await fetch("/api/" + path, {
     method: method || (data ? "POST" : "GET"),
-    headers: { "X-Copilot": "web", "Content-Type": "application/json" },
+    headers: {
+      "X-Copilot": "web",
+      "Content-Type": "application/json",
+      ...(workspaceSelection()
+        ? { "X-Relay-Workspace": workspaceSelection() }
+        : {}),
+    },
     body: data ? JSON.stringify(data) : undefined,
   });
   const result = await res.json();
@@ -816,7 +830,103 @@ function ChangePassword({ onChanged }) {
     </div>
   );
 }
+function TeamSettings({ user, team, reload }) {
+  const [memberId, setMember] = state("");
+  const [label, setLabel] = state("Team workspace");
+  const [role, setRole] = state("viewer");
+  const [message, setMessage] = state("");
+  const [busy, setBusy] = state(false);
+  async function change(fn) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await fn();
+      await reload();
+      setMessage("Team access updated.");
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h2>Team access</h2>
+      <p>
+        Share your Relay account ID with a trusted workspace owner to receive
+        team access.
+      </p>
+      <p>
+        <code>{user.id}</code>
+      </p>
+      <p>
+        Enter a teammate’s account ID to share your personal workspace. Viewers
+        can monitor; analysts can also run local investigations. Only the owner
+        can manage credentials and approve infrastructure changes.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          change(() =>
+            api("team/members", { memberId: memberId.trim(), role, label }),
+          );
+        }}
+      >
+        <label>
+          Teammate account ID
+          <input
+            required
+            value={memberId}
+            onChange={(e) => setMember(e.target.value)}
+          />
+        </label>
+        <label>
+          Workspace name
+          <input
+            required
+            maxLength={80}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </label>
+        <label>
+          Role
+          <select value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="viewer">Viewer</option>
+            <option value="analyst">Analyst</option>
+          </select>
+        </label>
+        <button className="primary" disabled={busy}>
+          Grant / update access
+        </button>
+      </form>
+      {message && <p role="status">{message}</p>}
+      {team.members.map((m) => (
+        <div className="row wrap" key={m.memberId}>
+          <code>{m.memberId}</code>
+          <span>{m.role}</span>
+          <button
+            disabled={busy}
+            onClick={() =>
+              change(() => api("team/members/" + m.memberId, null, "DELETE"))
+            }
+          >
+            Revoke
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Desk({ user, onPasswordChanged, onProfileUpdated }) {
+  const [team, setTeam] = state({ members: [], shared: [] });
+  const selectedWorkspace = workspaceSelection();
+  const sharedWorkspace = !!selectedWorkspace && selectedWorkspace !== user.id;
+  const reloadTeam = async () => setTeam(await api("team"));
+  effect(() => {
+    if (!user.demo && !window.relayPreview) reloadTeam().catch(() => {});
+  }, [user.id]);
   const [data, set] = state({
       links: [],
       chat: [],
@@ -851,7 +961,23 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
   const link = links.find((l) => l._id === selected) || links[0];
   async function refresh(full = true) {
     const seq = ++epoch.current;
-    const d = await api("state");
+    let d;
+    try {
+      d = await api("state");
+    } catch (error) {
+      if (sharedWorkspace && seq === epoch.current) {
+        set({
+          links: [],
+          chat: [],
+          actions: [],
+          history: [],
+          notifications: [],
+          usage: {},
+        });
+        update({});
+      }
+      throw error;
+    }
     if (seq !== epoch.current) return;
     set(d);
     if (full) {
@@ -945,6 +1071,10 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     contextId,
     threadId = crypto.randomUUID(),
   ) {
+    if (sharedWorkspace && (data.workspaceRole !== "analyst" || assist)) {
+      notify("This workspace permits only local investigations for analysts.");
+      return;
+    }
     pick(l._id);
     setThread(threadId);
     nav("AI Assistant");
@@ -967,6 +1097,10 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     });
   }
   function connect(e = {}) {
+    if (sharedWorkspace) {
+      notify("Only the workspace owner can manage connections.");
+      return;
+    }
     if (user.demo) {
       notify(
         window.relayPreview
@@ -978,12 +1112,13 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     fail("");
     modal(e);
   }
-  const add = window.relayPreview ? null : (
-    <button className="primary" onClick={() => connect()}>
-      <Plus />
-      Connect
-    </button>
-  );
+  const add =
+    window.relayPreview || sharedWorkspace ? null : (
+      <button className="primary" onClick={() => connect()}>
+        <Plus />
+        Connect
+      </button>
+    );
   const rows = links.flatMap((l) =>
     (snap[l._id]?.rows || []).map((r) => ({ ...r, l })),
   );
@@ -1006,13 +1141,13 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
         <div className="row">
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || a.status === "checking"}
             onClick={() => review(a, "approve")}
           >
             Approve and verify
           </button>
           <button disabled={busy} onClick={() => review(a, "reject")}>
-            Reject
+            {a.status === "checking" ? "Cancel before dispatch" : "Reject"}
           </button>
         </div>
       </div>
@@ -1061,14 +1196,44 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
               : Array.from(user.displayName || user.name)[0].toUpperCase()}
           </div>
           <div>
-            <b>{user.demo ? "Demo workspace" : "My workspace"}</b>
+            <b>
+              {user.demo
+                ? "Demo workspace"
+                : sharedWorkspace
+                  ? "Shared workspace"
+                  : "My workspace"}
+            </b>
             <span>
               {user.demo ? "Simulated data" : user.displayName || user.name}
             </span>
           </div>
         </div>
+        {!user.demo && !window.relayPreview && (
+          <select
+            aria-label="Choose workspace"
+            value={sharedWorkspace ? selectedWorkspace : ""}
+            onChange={(e) => switchWorkspace(e.target.value)}
+          >
+            <option value="">My workspace</option>
+            {sharedWorkspace &&
+              !team.shared.some((m) => m.owner === selectedWorkspace) && (
+                <option value={selectedWorkspace}>Shared workspace</option>
+              )}
+            {team.shared.map((m) => (
+              <option key={m.owner} value={m.owner}>
+                {m.label} · {m.role}
+              </option>
+            ))}
+          </select>
+        )}
         <small>WORKSPACE</small>
         {names.map((p, i) => {
+          if (
+            sharedWorkspace &&
+            (p === "Approvals" ||
+              (p === "AI Assistant" && data.workspaceRole !== "analyst"))
+          )
+            return null;
           const Icon = icons[i];
           return (
             <button
@@ -1098,7 +1263,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
             <span>{l.name}</span>
           </button>
         ))}
-        {!links.length && (
+        {!links.length && !sharedWorkspace && (
           <button onClick={() => connect()}>
             <Plus />
             Add connection
@@ -1150,12 +1315,13 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
         <div className="content">
           <div className="row between top">
             <h1>{page === "Overview" ? "Infrastructure" : page}</h1>
-            {page === "Overview" && (
-              <button className="primary" onClick={() => nav("AI Assistant")}>
-                <MessageSquareText />
-                Ask assistant
-              </button>
-            )}
+            {page === "Overview" &&
+              (!sharedWorkspace || data.workspaceRole === "analyst") && (
+                <button className="primary" onClick={() => nav("AI Assistant")}>
+                  <MessageSquareText />
+                  Ask assistant
+                </button>
+              )}
             {page === "Connections" && add}
           </div>
           {error && !edit && (
@@ -1431,7 +1597,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                           >
                             Test connection
                           </button>
-                          {!user.demo && (
+                          {!user.demo && !sharedWorkspace && (
                             <>
                               <button onClick={() => connect(l)}>
                                 Replace credentials
@@ -1544,6 +1710,9 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                   )}
                   {!user.demo && (
                     <ChangePassword onChanged={onPasswordChanged} />
+                  )}
+                  {!user.demo && !window.relayPreview && (
+                    <TeamSettings user={user} team={team} reload={reloadTeam} />
                   )}
                   <div className="panel">
                     <h2>Model usage</h2>

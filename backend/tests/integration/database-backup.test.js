@@ -50,6 +50,11 @@ test("SQLite backup and recovery preserve data, validate keys and never revive p
     );
     await space.add("action", { until: Date.now() + 60000 }, "approval");
     await space.add(
+      "workspace-member",
+      { memberId: "other", role: "viewer" },
+      "membership",
+    );
+    await space.add(
       "incident-email",
       { status: "pending", dueAt: 123 },
       "mail",
@@ -62,8 +67,8 @@ test("SQLite backup and recovery preserve data, validate keys and never revive p
     );
     // The live SQLite connection remains open for the consistent native snapshot.
     const first = await createBackup(env);
-    assert.equal(first.documents, 8);
-    assert.equal(verifyBackup(first.file, env).documents, 8);
+    assert.equal(first.documents, 9);
+    assert.equal(verifyBackup(first.file, env).documents, 9);
     assert.equal(
       fs.readFileSync(first.file).includes(Buffer.from(secret)),
       false,
@@ -127,6 +132,7 @@ test("SQLite backup and recovery preserve data, validate keys and never revive p
       assert.equal(get("session"), undefined);
       assert.equal(get("one-time-link"), undefined);
       assert.equal(get("approval"), undefined);
+      assert.equal(get("membership"), undefined);
       assert.equal(get("mail").status, "cancelled");
       assert.equal(get("mail").reason, "database-restored");
       assert.equal(get("sent").status, "sent");

@@ -656,3 +656,134 @@ test("revoking a connection while approval checks inventory prevents dispatch", 
   await approval;
   assert.equal(writes(), 0);
 });
+
+test("team membership is owner controlled, isolated, role checked and immediately revocable", async (t) => {
+  const { a, b, id, entry, client, writes } = await fixture(t);
+  const owner = (await a("session")).user.id;
+  const member = (await b("session")).user.id;
+  const shared = { "X-Relay-Workspace": owner };
+  const c = client();
+  await c("auth/register", {
+    email: "third@example.org",
+    password: "applepear999",
+  });
+  await b("state", null, 404, "GET", shared);
+  await a(
+    "team/members",
+    { memberId: member, role: "owner", label: "Team" },
+    400,
+  );
+  await a("team/members", { memberId: member, role: "viewer", label: "Team" });
+  assert.equal((await b("team")).shared[0].owner, owner);
+  assert.equal((await c("team")).shared.length, 0);
+  await c("links/" + id, null, 404, "GET", shared);
+  const state = await b("state", null, 200, "GET", shared);
+  assert.equal(state.workspaceRole, "viewer");
+  assert.equal(state.links[0]._id, id);
+  assert.equal(state.links[0].writable, false);
+  assert.doesNotMatch(JSON.stringify(state), /fixture-private|secret/);
+  await b("links/" + id, null, 200, "GET", shared);
+  await b("links/" + id, null, 403, "DELETE", shared);
+  await b("links", { ...entry, id }, 403, "POST", shared);
+  await b("docker/pair", { name: "host" }, 403, "POST", shared);
+  await b("chat", { id, message: "show resources" }, 403, "POST", shared);
+  const { proposal } = await a("chat", { id, message: "restart api" });
+  await b("actions/" + proposal, { decision: "approve" }, 403, "POST", shared);
+  assert.equal(writes(), 0);
+  // A team request header cannot make a member manage someone else's grants.
+  await b("team/members/" + member, null, 404, "DELETE", shared);
+  await a("team/members", { memberId: member, role: "analyst", label: "Team" });
+  const result = await b(
+    "chat",
+    { id, message: "restart api" },
+    200,
+    "POST",
+    shared,
+  );
+  assert.equal(result.proposal, undefined);
+  await b(
+    "chat",
+    { id, message: "show resources", assist: true },
+    403,
+    "POST",
+    shared,
+  );
+  const investigation = await b(
+    "chat",
+    { id, message: "show resources" },
+    200,
+    "POST",
+    shared,
+  );
+  assert.equal(investigation.actor, member);
+  assert.equal((await b("state")).chat.length, 0);
+  assert.equal(
+    (await a("state")).chat.some((r) => r.actor === member),
+    true,
+  );
+  await a("team/members/" + member, null, 200, "DELETE");
+  await b("state", null, 404, "GET", shared);
+  assert.equal((await b("team")).shared.length, 0);
+  await a("actions/" + proposal, { decision: "approve" });
+  assert.equal(writes(), 1);
+});
+
+test("revoking shared access during a resource read withholds the response", async (t) => {
+  const { a, b, id, onInventory } = await fixture(t);
+  const owner = (await a("session")).user.id;
+  const member = (await b("session")).user.id;
+  await a("team/members", { memberId: member, role: "viewer", label: "Team" });
+  let entered, release;
+  const started = new Promise((r) => {
+    entered = r;
+  });
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  onInventory(async () => {
+    entered();
+    await gate;
+  });
+  const reading = b("links/" + id, null, 403, "GET", {
+    "X-Relay-Workspace": owner,
+  });
+  await started;
+  try {
+    await a("team/members/" + member, null, 200, "DELETE");
+  } finally {
+    release();
+  }
+  await reading;
+});
+
+test("owner can cancel a claimed remediation before provider dispatch", async (t) => {
+  const { a, id, account, client, onInventory, writes } = await fixture(t);
+  const other = client();
+  await other("auth/login", account);
+  const { proposal } = await a("chat", { id, message: "restart api" });
+  let entered, release;
+  const started = new Promise((r) => {
+    entered = r;
+  });
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  onInventory(async () => {
+    entered();
+    await gate;
+  });
+  const approval = a("actions/" + proposal, { decision: "approve" }, 409);
+  await started;
+  try {
+    assert.equal(
+      (await other("state")).actions.find((x) => x._id === proposal).status,
+      "checking",
+    );
+    await other("actions/" + proposal, { decision: "reject" });
+  } finally {
+    release();
+  }
+  await approval;
+  assert.equal(writes(), 0);
+  await other("actions/" + proposal, { decision: "approve" }, 409);
+});

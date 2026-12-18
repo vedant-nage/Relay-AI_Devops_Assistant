@@ -168,7 +168,7 @@ after investigating the failure.
 ## Security during restoration
 
 To avoid replaying transient security operations, recovery removes stored login
-sessions, one-time account recovery/verification links and pending infrastructure
+sessions, team membership grants, one-time account recovery/verification links and pending infrastructure
 action approvals. It cancels pending, retrying and sending notification jobs,
 clears pending incident outbox entries and disables write-enabled infrastructure
 connections until they are explicitly reviewed and reconnected. These changes

@@ -95,6 +95,7 @@ async function createApp(
     mail,
     recovery: createRecovery(root, mail, cookie),
   });
+  require("./routes/team.routes").registerTeamRoutes(app, { db, root, mail });
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
   registerWorkspaceRoutes(app, { root, cookie, models, notifications });

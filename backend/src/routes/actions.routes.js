@@ -9,36 +9,56 @@ function registerActionRoutes(app) {
       "Choose approve or reject.",
     );
     await req.assertSession();
-    const a = await req.space.remove("action", req.params.id);
+    const a = await req.space.get("action", req.params.id);
     ensure(
-      a && a.until > Date.now() && a.authVersion === req.authVersion,
+      a &&
+        a.until > Date.now() &&
+        a.authVersion === req.authVersion &&
+        [undefined, "pending", "checking"].includes(a.status),
       "This proposal expired or has already been reviewed.",
       409,
     );
     if (req.body.decision === "reject") {
+      ensure(
+        await req.space.update(a, { status: "cancelled" }),
+        "Approval status changed. Reload before attempting cancellation.",
+        409,
+      );
       await req.audit("Rejected", a.name, a.title);
       return res.json({ text: "Change rejected." });
     }
-    const { link, agent } = await req.link(a.link);
     ensure(
-      link.rev === a.revAt &&
-        link.writable &&
-        !link.paired &&
-        typeof agent.change === "function" &&
-        ((link.kind === "Docker" &&
-          a.target?.type === "Container" &&
-          a.replicas == null) ||
-          (link.kind === "Kubernetes" &&
-            a.target?.type === "Deployment" &&
-            Number.isInteger(a.replicas) &&
-            a.replicas >= 1 &&
-            a.replicas <= 20)),
-      "Connection changed. Request a fresh proposal.",
+      a.status !== "checking" &&
+        (await req.space.update(a, { status: "checking" })),
+      "This proposal is already being reviewed.",
       409,
     );
-    await req.audit("Approved", link.name, a.title);
-    let text;
+    let text,
+      dispatched = false;
+    const finish = async (status) => {
+      const latest = await req.space.get("action", a._id);
+      if (latest && ["checking", "dispatching"].includes(latest.status))
+        await req.space.update(latest, { status });
+    };
     try {
+      const { link, agent } = await req.link(a.link);
+      ensure(
+        link.rev === a.revAt &&
+          link.writable &&
+          !link.paired &&
+          typeof agent.change === "function" &&
+          ((link.kind === "Docker" &&
+            a.target?.type === "Container" &&
+            a.replicas == null) ||
+            (link.kind === "Kubernetes" &&
+              a.target?.type === "Deployment" &&
+              Number.isInteger(a.replicas) &&
+              a.replicas >= 1 &&
+              a.replicas <= 20)),
+        "Connection changed. Request a fresh proposal.",
+        409,
+      );
+      await req.audit("Approved", link.name, a.title);
       const current = (await agent.inventory()).find(
         (r) => r.id === a.target.id,
       );
@@ -59,6 +79,17 @@ function registerActionRoutes(app) {
           409,
         );
         await req.assertSession();
+        const approval = await req.space.get("action", a._id);
+        ensure(
+          approval?.status === "checking" &&
+            approval.until > Date.now() &&
+            approval.authVersion === req.authVersion &&
+            (await req.space.update(approval, { status: "dispatching" })),
+          "Change was cancelled, expired or already dispatched.",
+          409,
+        );
+        // The conditional transition is the point of no return. Do not retry.
+        dispatched = true;
         return agent.change(current, a.replicas);
       });
       const after = (
@@ -70,9 +101,15 @@ function registerActionRoutes(app) {
       text = ok
         ? "Verified current state"
         : "Change submitted. Readiness not yet confirmed";
+      await finish("submitted");
       await req.audit(text, link.name, a.title);
     } catch (e) {
-      await req.audit("Change unconfirmed", link.name, a.title);
+      await finish(dispatched ? "uncertain" : "failed");
+      await req.audit(
+        dispatched ? "Change unconfirmed" : "Change not dispatched",
+        a.name,
+        a.title,
+      );
       throw e;
     }
     await req.space.add(
