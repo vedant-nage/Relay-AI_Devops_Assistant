@@ -75,7 +75,7 @@ export default function Assistant({
     ],
     Kubernetes: ["Show unhealthy pods", "List deployments", "Show services"],
     AWS: ["List EC2 instances", "Show S3 buckets"],
-  }[link.kind];
+  }[link.kind].concat("Prepare incident report");
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [thread, link._id, messages.length, busy]);
@@ -309,7 +309,9 @@ export default function Assistant({
           <p>
             {demo
               ? "This demo uses simulated tool results."
-              : "Configure Ollama or Groq on the server to enable AI answers."}
+              : usage.configurationError
+                ? "AI configuration is incomplete or invalid. Local checks still work."
+                : "Configure Ollama or Groq on the server to enable AI answers."}
           </p>
         )}
       </section>
@@ -350,6 +352,7 @@ export default function Assistant({
             <div className="row">
               <button
                 className="primary"
+                disabled={busy || !model}
                 onClick={() =>
                   send(
                     review.question,

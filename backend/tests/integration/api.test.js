@@ -5,7 +5,7 @@ const { createAI } = require("../../src/services/model");
 const { connect } = require("../../src/providers");
 const { database } = require("../../src/storage/store");
 const { diagnose } = require("../../src/diagnostics/analyze");
-async function fixture(t, modelFetch) {
+async function fixture(t, modelFetch, envOverrides = {}) {
   let state = "restarting",
     writes = 0;
   const adapter = () => ({
@@ -44,6 +44,7 @@ async function fixture(t, modelFetch) {
     {
       MEMORY: "true",
       ...(modelFetch ? { AI_PROVIDER: "ollama", OLLAMA_MODEL: "fixture" } : {}),
+      ...envOverrides,
     },
     adapter,
     modelFetch,
@@ -374,9 +375,158 @@ test("pairing is single-use, isolated, read-only and revocable", async (t) => {
     "Memory pressure",
   );
   const auth = { authorization: "Bearer " + token };
+  const analysisRoute = "log-analysis/" + link._id + "/aaaaaaaaaaaa";
+  await cli(
+    "docker/snapshot",
+    {
+      rows: [
+        {
+          ...rows[0],
+          signals:
+            "HTTP 401\nHTTP 409\nMissing environment variable PRIVATE_VALUE_12345",
+          logsAvailable: true,
+        },
+      ],
+    },
+    200,
+    "POST",
+    auth,
+  );
+  let observed = await a(analysisRoute);
+  assert.equal(observed.status, "observed");
+  assert.ok(observed.findings.every((f) => f.category === "request"));
+  assert.doesNotMatch(JSON.stringify(observed), /PRIVATE_VALUE_12345/);
+  assert.equal((await a(route)).rows[0].issue, false);
+  await cli(
+    "docker/snapshot",
+    { rows: [{ ...rows[0], signals: "SQLSTATE 42P01", logsAvailable: true }] },
+    200,
+    "POST",
+    auth,
+  );
+  assert.equal((await a(route)).rows[0].issue, true);
+  await cli(
+    "docker/snapshot",
+    {
+      rows: [
+        {
+          ...rows[0],
+          signals: "",
+          recoveredSignals: "SQLSTATE 42P01\nprivate-value",
+          logsAvailable: true,
+        },
+      ],
+    },
+    200,
+    "POST",
+    auth,
+  );
+  observed = await a(analysisRoute);
+  assert.equal(observed.status, "recovered");
+  assert.deepEqual(observed.recoveries, ["Database schema missing"]);
+  assert.doesNotMatch(JSON.stringify(observed), /private-value/);
+  await cli(
+    "docker/snapshot",
+    {
+      rows: [
+        {
+          ...rows[0],
+          signals: "",
+          recoveredSignals: "SQLSTATE 42P01",
+          logsAvailable: false,
+        },
+      ],
+    },
+    200,
+    "POST",
+    auth,
+  );
+  observed = await a(analysisRoute);
+  assert.equal(observed.status, "unknown");
+  assert.deepEqual(observed.recoveries, []);
   await cli("docker/snapshot", { rows: [] }, 403);
   await cli("docker/snapshot", { rows: [] }, 200, "POST", auth);
   assert.equal((await a(route)).rows.length, 0);
   await a(route, null, 200, "DELETE");
   await cli("docker/snapshot", { rows }, 403, "POST", auth);
+});
+
+test("incident summary is prepared locally, reviewed before AI, isolated, and cannot execute writes", async (t) => {
+  const requests = [];
+  const { a, b, id, writes } = await fixture(t, async (_url, opt) => {
+    requests.push(JSON.parse(opt.body).messages[1].content);
+    return {
+      ok: true,
+      json: async () => ({
+        message: { content: "Possible memory pressure. Inspect limits." },
+      }),
+    };
+  });
+  const report = await a("chat", { id, message: "Prepare incident report" });
+  assert.equal(requests.length, 0);
+  assert.match(report.evidence, /Memory pressure/);
+  assert.doesNotMatch(report.evidence, /fixture-private|\bapi\b/);
+  await b(
+    "chat",
+    { id, message: "Explain", assist: "answer", contextId: report._id },
+    404,
+  );
+  await a(
+    "chat",
+    {
+      id,
+      thread: "different",
+      message: "Explain",
+      assist: "answer",
+      contextId: report._id,
+    },
+    409,
+  );
+  const answer = await a("chat", {
+    id,
+    message: "Explain",
+    assist: "answer",
+    contextId: report._id,
+  });
+  assert.equal(answer.model, "ollama");
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /Memory pressure/);
+  assert.doesNotMatch(requests[0], /fixture-private|private-value/);
+  assert.equal(writes(), 0);
+});
+test("misconfigured model leaves local monitoring available without network calls", async (t) => {
+  let calls = 0;
+  const { a, id } = await fixture(
+    t,
+    async () => {
+      calls++;
+      throw Error("unexpected");
+    },
+    { AI_PROVIDER: "groq", GROQ_MODEL: "fixture", GROQ_API_KEY: "" },
+  );
+  const state = await a("state");
+  assert.equal(state.usage.provider, "off");
+  assert.equal(state.usage.configurationError, true);
+  await a("chat", { id, message: "Prepare incident report" });
+  await a("chat", { id, message: "Explain", assist: "answer" }, 400);
+  assert.equal(calls, 0);
+});
+test("exhausted shared budget leaves deterministic checks available across accounts", async (t) => {
+  let calls = 0;
+  const { a, b, id, entry } = await fixture(
+    t,
+    async () => {
+      calls++;
+      return {
+        ok: true,
+        json: async () => ({ message: { content: "Advice" } }),
+      };
+    },
+    { AI_TOTAL_CALL_LIMIT: "1" },
+  );
+  const second = await b("links", entry);
+  await a("chat", { id, message: "Explain", assist: "answer" });
+  await b("chat", { id: second.id, message: "Explain", assist: "answer" }, 429);
+  await b("chat", { id: second.id, message: "Prepare incident report" });
+  assert.equal(calls, 1);
 });

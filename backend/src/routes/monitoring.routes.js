@@ -19,6 +19,13 @@ function registerMonitoringRoutes(app) {
       demo: !!req.user.demo,
       rootCause: report.rootCause,
       signals: report.findings.map((f) => f.title),
+      findings: report.findings.map(({ title, category }) => ({
+        title,
+        category: category || "application",
+      })),
+      recoveries: report.recoveries || [],
+      status:
+        report.status || (report.findings.length ? "active" : "no-signal"),
     });
   });
   app.get("/api/metrics/:id", async (req, res) => {

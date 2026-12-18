@@ -1,5 +1,6 @@
 const { redact, diagnose } = require("../diagnostics/analyze");
 const { ensure } = require("../utils/ensure");
+const { prepareIncident } = require("./incident");
 function select(rows, message, last) {
   const s = message.toLowerCase();
   const words = s.replace(/[.?!]+$/, "").match(/[a-z0-9_.-]+/g) || [];
@@ -20,6 +21,8 @@ function select(rows, message, last) {
 async function investigate({ message, agent, link, last, propose, original }) {
   const s = message.toLowerCase();
   const kind = link.kind;
+  if (/^(?:prepare|summarize) incident report[.!?]?$/.test(s.trim()))
+    return prepareIncident(agent);
   const extra =
     kind === "Docker"
       ? "images"
@@ -127,7 +130,12 @@ async function investigate({ message, agent, link, last, propose, original }) {
         ". " +
         (findings.length
           ? (result.rootCause
-              ? "Likely cause: " + result.rootCause + ". "
+              ? (findings.find((f) => f.title === result.rootCause)
+                  ?.category === "request"
+                  ? "Observed request event: "
+                  : "Likely cause: ") +
+                result.rootCause +
+                ". "
               : "") +
             findings
               .map(
@@ -135,7 +143,14 @@ async function investigate({ message, agent, link, last, propose, original }) {
                   (f.title === result.rootCause ? "" : f.title + ". ") + f.next,
               )
               .join(" ")
-          : "No known error pattern matched the available evidence."),
+          : result.status === "unknown"
+            ? "Logs unavailable; recovery is not verified."
+            : "No known error pattern matched the available evidence.") +
+        (result.recoveries?.length
+          ? " Later successful reads of the affected endpoint observed: " +
+            result.recoveries.join(", ") +
+            ". This is not proof of complete service health."
+          : ""),
       target: target.id,
       steps: steps.concat(result.steps),
       evidence: result.evidence

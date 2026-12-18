@@ -1,25 +1,9 @@
 // Outbound only. No server-provided command, shell, log text or Docker credentials.
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
-const { diagnose } = require("../src/diagnostics/analyze");
+const { encodeMarkers } = require("../src/diagnostics/markers");
+const { analyzeWindow } = require("../src/diagnostics/window");
 const { setTimeout: wait } = require("node:timers/promises");
-const indicators = [
-  "SQLSTATE 28P01",
-  "HTTP 401",
-  "MODULE_NOT_FOUND",
-  "ETIMEDOUT",
-  "Redis ECONNREFUSED",
-  "OOMKilled",
-  "CrashLoopBackOff",
-  "ImagePullBackOff",
-  "FailedScheduling",
-  "EADDRINUSE",
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "cannot connect to the docker daemon",
-  "npm ERR! code ERESOLVE",
-  "AccessDenied",
-];
 async function docker(...args) {
   const { stdout, stderr } = await promisify(execFile)("docker", args, {
     timeout: 8000,
@@ -50,22 +34,17 @@ async function collect(run = docker) {
   for (const line of list.trim().split("\n").filter(Boolean).slice(0, 100)) {
     const x = JSON.parse(line);
     if (!/^[a-f0-9]{12,64}$/.test(x.ID)) continue;
-    const logs = await run("logs", "--tail", "60", x.ID).catch(() => "");
-    const findings = diagnose(logs).findings;
-    // Forward fixed labels only, never arbitrary text from the host.
-    const missingDb = findings.some((f) =>
-      f.title.startsWith("Environment variable DATABASE_URL —"),
+    const logs = await run("logs", "--timestamps", "--tail", "60", x.ID).catch(
+      () => null,
     );
-    const signals = indicators
-      .filter((i) =>
-        findings.some(
-          (f) =>
-            f.title === diagnose(i).rootCause ||
-            f.title === diagnose(i).findings[0]?.title,
-        ),
-      )
-      .concat(missingDb ? ["Missing environment variable DATABASE_URL"] : [])
-      .join("\n");
+    const unhealthy = x.State !== "running" || /unhealthy/i.test(x.Status);
+    const report = analyzeWindow(logs || "", undefined, {
+      available: logs !== null,
+      unhealthy,
+    });
+    // Forward fixed labels only, never arbitrary text, identifiers or URLs.
+    const signals = encodeMarkers(report.findings.map((f) => f.title));
+    const recoveredSignals = encodeMarkers(report.recoveries);
     const point = {};
     if (x.State === "running") {
       const v = readings.get(x.ID);
@@ -86,6 +65,8 @@ async function collect(run = docker) {
       state: x.State,
       issue: /unhealthy/i.test(x.Status),
       signals,
+      recoveredSignals,
+      logsAvailable: logs !== null,
       point,
     });
   }

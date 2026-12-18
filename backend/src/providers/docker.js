@@ -7,7 +7,7 @@ function docker(c) {
   async function logs(path, info) {
     const data = await call(
       c,
-      path + "/logs?stdout=1&stderr=1&tail=60",
+      path + "/logs?stdout=1&stderr=1&tail=60&timestamps=1",
       "GET",
       null,
       "buffer",
@@ -115,7 +115,7 @@ function docker(c) {
         ],
         signal:
           "Exit " + x.State.ExitCode + " · " + x.RestartCount + " restarts",
-        ...analyzeContainer(x, log || ""),
+        ...analyzeContainer(x, log),
       };
     },
     change: (r) =>

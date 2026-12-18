@@ -35,15 +35,41 @@ export default function LogAnalysis({ api, link, container }) {
       ) : (
         <>
           <p>
-            {data.rootCause
-              ? "Likely cause · " + data.rootCause
-              : "No specific cause identified"}
+            {data.status === "unknown"
+              ? "Logs unavailable · recovery unverified"
+              : data.rootCause
+                ? (data.findings?.find((f) => f.title === data.rootCause)
+                    ?.category === "request"
+                    ? "Request event · "
+                    : "Likely cause · ") + data.rootCause
+                : data.status === "recovered"
+                  ? "Successful retry observed"
+                  : data.status === "active"
+                    ? "Service issue · no specific cause identified"
+                    : "No recognized active signal · health not verified"}
           </p>
           {data.signals
             .filter((s) => s !== data.rootCause)
             .map((s) => (
               <p key={s}>{s}</p>
             ))}
+          {data.findings?.length > 0 && (
+            <small>
+              {data.findings
+                .map((f) =>
+                  f.category === "request"
+                    ? "Request event (not an outage)"
+                    : f.category === "infrastructure"
+                      ? "Infrastructure"
+                      : "Application",
+                )
+                .filter((v, i, a) => a.indexOf(v) === i)
+                .join(" · ")}
+            </small>
+          )}
+          {data.recoveries?.map((s) => (
+            <p key={s}>Recovered signal · {s} (later successful read)</p>
+          ))}
           <small>
             {data.demo ? "Demo data" : "Last 60 lines · refreshes every 5s"} ·{" "}
             {new Date(data.at).toLocaleTimeString()}

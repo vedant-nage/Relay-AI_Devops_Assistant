@@ -2,6 +2,8 @@ const { randomBytes } = require("node:crypto");
 const { hash, uuid } = require("../storage/store");
 const { ensure } = require("../utils/ensure");
 const { diagnose } = require("../diagnostics/analyze");
+const { recoverable } = require("../diagnostics/window");
+const { decodeMarkers } = require("../diagnostics/markers");
 const random = () => randomBytes(24).toString("hex");
 function normalize(rows) {
   ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
@@ -25,6 +27,36 @@ function normalize(rows) {
     const point = { at: Date.now() };
     for (const k of ["memory", "cpu", "bytes", "io"])
       point[k] = Number.isFinite(r.point?.[k]) ? r.point[k] : null;
+    // Legacy snapshots continue to work, but only a new collector may claim
+    // observed recovery. Re-diagnose allowlisted markers; never echo raw values.
+    const report = diagnose(decodeMarkers(r.signals));
+    const unhealthy = r.state !== "running" || r.issue === true;
+    const recoveries =
+      !unhealthy && r.logsAvailable === true
+        ? diagnose(decodeMarkers(r.recoveredSignals))
+            .findings.map((f) => f.title)
+            .filter(
+              (t) =>
+                recoverable.has(t) &&
+                !report.findings.some((f) => f.title === t),
+            )
+        : [];
+    const active =
+      unhealthy || report.findings.some((f) => f.category !== "request");
+    report.recoveries = recoveries;
+    if (recoveries.length)
+      report.evidence +=
+        "\nLater successful read observed: " + recoveries.join(", ");
+    report.status =
+      r.logsAvailable === false
+        ? "unknown"
+        : active
+          ? "active"
+          : recoveries.length
+            ? "recovered"
+            : report.findings.length
+              ? "observed"
+              : "no-signal";
     return {
       row: {
         id: r.id,
@@ -32,12 +64,10 @@ function normalize(rows) {
         type: "Container",
         state: r.state,
         detail: r.state,
-        issue: r.state !== "running" || r.issue === true,
+        issue: active,
       },
       point,
-      report: diagnose(
-        typeof r.signals === "string" ? r.signals.slice(0, 500) : "",
-      ),
+      report,
     };
   });
 }

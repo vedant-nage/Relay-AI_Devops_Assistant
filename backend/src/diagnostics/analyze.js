@@ -1,6 +1,16 @@
 const { environmentFindings } = require("./environment");
 const rules = [
   [
+    /SQLSTATE[ :]+42P01|relation ["'][^"']+["'] does not exist/i,
+    "Database schema missing",
+    "Check applied migrations and the database schema before retrying.",
+  ],
+  [
+    /HTTP(?:\/\d(?:\.\d)?)? 409\b|409 Conflict/i,
+    "Application conflict (HTTP 409)",
+    "Check the response error code and business constraints; a conflict is not an outage.",
+  ],
+  [
     /password authentication failed for user|SQLSTATE[ :]+28P01/i,
     "Database authentication failed",
     "Verify the database role and credentials in the secret store.",
@@ -98,14 +108,75 @@ function redact(text) {
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]+/gi, "[email]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]");
 }
-function diagnose(text, entries) {
-  const findings = rules
-    .filter(([re]) => re.test(text))
-    .map(([, title, next]) => ({ title, next }));
-  findings.unshift(...environmentFindings(text, entries));
+// JSON request payloads, headers, URLs and arbitrary fields are never searched.
+function parseRecord(line) {
+  const body = line.replace(/^\d{4}-\d\d-\d\dT\S+\s+/, "");
+  if (!body.trimStart().startsWith("{")) return { text: body };
+  try {
+    const r = JSON.parse(body);
+    if (!r || typeof r !== "object" || Array.isArray(r)) return { text: "" };
+    const code = r.err?.code ?? r.error?.code ?? r.code;
+    const status = r.res?.statusCode ?? r.statusCode;
+    const method = r.req?.method;
+    const url = r.req?.url;
+    // Route is used locally for correlation only; never emitted.
+    const route =
+      typeof url === "string" &&
+      url.startsWith("/") &&
+      url.length <= 2048 &&
+      typeof method === "string" &&
+      /^(GET|HEAD|POST|PUT|PATCH|DELETE)$/.test(method)
+        ? method + " " + url.split("?")[0]
+        : null;
+    const parts = [];
+    if (typeof code === "string" && /^(?:[A-Z0-9_]{1,40})$/.test(code))
+      parts.push(/^[0-9A-Z]{5}$/.test(code) ? "SQLSTATE " + code : code);
+    if (Number.isInteger(status) && status >= 400 && status <= 599)
+      parts.push("HTTP " + status);
+    // Pino's error fields/messages are inspected locally, never forwarded.
+    if (r.level >= 50 || r.level === "error" || r.err || r.error) {
+      for (const value of [r.err?.message, r.error?.message, r.msg])
+        if (typeof value === "string") parts.push(value.slice(0, 2048));
+    }
+    return { text: parts.join("\n"), route, status };
+  } catch {
+    // A malformed structured record must not make embedded secrets searchable.
+    return { text: "" };
+  }
+}
+const requestEvents = new Set([
+  "API authentication failed",
+  "Application conflict (HTTP 409)",
+]);
+const infrastructure = new Set([
+  "Database authentication failed",
+  "Database schema missing",
+  "Dependency timeout",
+  "Redis connection refused",
+  "Image pull failed",
+  "Container restart loop",
+  "Memory pressure",
+  "Scheduling blocked",
+  "Port conflict",
+  "Connection refused",
+  "Name resolution failed",
+  "Docker unavailable",
+  "Cloud access denied",
+]);
+function category(title) {
+  if (requestEvents.has(title)) return "request";
+  if (infrastructure.has(title) || title.startsWith("Environment variable "))
+    return "infrastructure";
+  return "application";
+}
+function makeReport(findings, originalChars) {
+  findings = findings.map((f) => ({ ...f, category: category(f.title) }));
   const rootCause =
-    findings.find((f) => f.title !== "Container restart loop")?.title || null;
-  // Only fixed diagnostic labels and validated variable names leave the analyzer.
+    findings.find(
+      (f) => f.title !== "Container restart loop" && f.category !== "request",
+    )?.title ||
+    findings.find((f) => f.category === "request")?.title ||
+    null;
   const evidence = findings.length
     ? findings
         .map(
@@ -118,12 +189,17 @@ function diagnose(text, entries) {
         .join("\n")
         .slice(0, 2400)
     : "No recognized diagnostic signals. Raw logs withheld.";
-  return {
-    rootCause,
-    findings,
-    evidence,
-    evidenceVersion: 1,
-    originalChars: text.length,
-  };
+  return { rootCause, findings, evidence, evidenceVersion: 1, originalChars };
 }
-module.exports = { diagnose, redact };
+function diagnose(text, entries) {
+  const source = text
+    .split(/\r?\n/)
+    .map((line) => parseRecord(line).text)
+    .join("\n");
+  const findings = rules
+    .filter(([re]) => re.test(source))
+    .map(([, title, next]) => ({ title, next }));
+  findings.unshift(...environmentFindings(source, entries));
+  return makeReport(findings, text.length);
+}
+module.exports = { diagnose, redact, parseRecord, makeReport, category };

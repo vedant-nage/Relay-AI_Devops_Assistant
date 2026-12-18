@@ -1,4 +1,5 @@
 const { diagnose } = require("../diagnostics/analyze");
+const { analyzeWindow } = require("../diagnostics/window");
 function decodeLogs(data, tty) {
   if (tty || !data.length || data[0] > 2) return data.toString();
   const parts = [];
@@ -14,7 +15,14 @@ function decodeLogs(data, tty) {
   return Buffer.concat(parts).toString();
 }
 function analyzeContainer(info, log) {
-  const report = diagnose(log, info.Config?.Env);
+  const unhealthy =
+    info.State?.OOMKilled ||
+    info.State?.Health?.Status === "unhealthy" ||
+    (info.State?.Status && info.State.Status !== "running");
+  const report = analyzeWindow(log || "", info.Config?.Env, {
+    available: log != null,
+    unhealthy,
+  });
   if (info.State?.OOMKilled) {
     const oom = diagnose("OOMKilled").findings[0];
     report.findings = [
@@ -22,6 +30,8 @@ function analyzeContainer(info, log) {
       ...report.findings.filter((f) => f.title !== oom.title),
     ];
     report.rootCause = oom.title;
+    report.status = "active";
+    report.recoveries = [];
     report.evidence = "OOMKilled\n" + report.evidence;
   }
   return report;

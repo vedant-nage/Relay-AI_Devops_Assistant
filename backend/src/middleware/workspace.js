@@ -2,12 +2,22 @@ const { createSecretFilter } = require("../security/secrets");
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { simulated } = require("../demo/samples");
-const { createAI } = require("../services/model");
+const { createAI, createBudget } = require("../services/model");
 const { hours } = require("../config/session");
 function registerWorkspace(
   app,
   { connector, db, env, adapter, modelFetch, models },
 ) {
+  let budget;
+  let modelConfigured = true;
+  try {
+    budget = createBudget(env);
+    // Validate configuration before serving requests. Never let a model
+    // configuration error disable deterministic monitoring.
+    createAI(env, modelFetch, budget);
+  } catch {
+    modelConfigured = false;
+  }
   app.use("/api", (req, res, next) => {
     ensure(req.user, "Sign in again.", 401);
     const { space, user } = req;
@@ -62,8 +72,13 @@ function registerWorkspace(
           : adapter(link.kind, credentials, env);
       return { link, agent };
     };
-    if (!user.demo && !models.has(user.id))
-      models.set(user.id, createAI(env, modelFetch));
+    if (!user.demo && !models.has(user.id)) {
+      const ai = modelConfigured
+        ? createAI(env, modelFetch, budget)
+        : createAI({});
+      if (!modelConfigured) ai.stats.configurationError = true;
+      models.set(user.id, ai);
+    }
     req.ai = user.demo ? createAI({}) : models.get(user.id);
     next();
   });
