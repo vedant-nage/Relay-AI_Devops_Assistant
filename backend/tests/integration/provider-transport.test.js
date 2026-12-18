@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
-const { connect } = require("../src/providers/providers");
+const { connect } = require("../../src/providers");
 test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", async (t) => {
   const dir = fs.mkdtempSync(
     require("node:path").join(require("node:os").tmpdir(), "relay-fixture-"),

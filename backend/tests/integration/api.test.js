@@ -1,10 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createApp } = require("../src/app");
-const { createAI } = require("../src/services/model");
-const { connect } = require("../src/providers/providers");
-const { database } = require("../src/storage/store");
-const { diagnose } = require("../src/diagnostics/analyze");
+const { createApp } = require("../../src/app");
+const { createAI } = require("../../src/services/model");
+const { connect } = require("../../src/providers");
+const { database } = require("../../src/storage/store");
+const { diagnose } = require("../../src/diagnostics/analyze");
 async function fixture(t, modelFetch) {
   let state = "restarting",
     writes = 0;
@@ -278,7 +278,7 @@ test("telemetry conversions and missing or reset counters", () => {
     dockerPoint,
     kubePoint,
     rates,
-  } = require("../src/monitoring/metrics");
+  } = require("../../src/monitoring/metrics");
   const pod = kubePoint({
     containers: [
       { usage: { cpu: "250m", memory: "1Gi" } },

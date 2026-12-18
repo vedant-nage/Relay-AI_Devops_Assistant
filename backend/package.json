@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test tests/integration/*.test.js tests/unit/*.test.js",
     "build": "vite build web --outDir ../dist --emptyOutDir",
     "dev": "npm run build && npm start",
     "preview": "npm run build && node scripts/build-preview.js"

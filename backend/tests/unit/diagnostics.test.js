@@ -1,7 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { decodeLogs, analyzeContainer } = require("../src/providers/dockerLogs");
-const { diagnose } = require("../src/diagnostics/analyze");
+const {
+  decodeLogs,
+  analyzeContainer,
+} = require("../../src/providers/docker-logs");
+const { diagnose } = require("../../src/diagnostics/analyze");
 test("distinguishes empty, absent and configured variables without echoing values", () => {
   const report = diagnose(
     "Missing required environment variable: DATABASE_URL\nPORT is invalid\nAPI_KEY is not set\nDATABASE_URL=private-value",

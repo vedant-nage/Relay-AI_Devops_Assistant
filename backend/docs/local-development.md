@@ -2,7 +2,7 @@
 
 ## Run the full application
 
-Use Node.js 24. From the extracted app folder, or from backend after applying the patch, run these commands.
+Use Node.js 24. From the repository's backend folder, run these commands.
 
     npm ci
     npm test
@@ -12,7 +12,7 @@ Open http://127.0.0.1:5000 and choose **Explore demo workspace**. Use the numeri
 
 Follow **Needs attention → checkout-api → Investigate**. Ask “Restart it” and review or reject the simulated action. For Kubernetes select Production and ask “Scale orders to 3”. The simulator intentionally changes state to show verification. A restart in a real environment might leave the original cause unresolved.
 
-For an offline browser-only walkthrough open Relay-assistant.html. Regenerate it with npm run preview, which writes Relay-preview.html. This file runs entirely on sample data and resets on reload. No credentials or servers are used.
+For an offline browser-only walkthrough open Relay-preview.html. Regenerate it with npm run preview, which writes Relay-preview.html. This file runs entirely on sample data and resets on reload. No credentials or servers are used.
 
 ## Real connections
 
@@ -51,10 +51,6 @@ For a local Docker Compose installation, copy settings.example to .env, set VAUL
 
 This is a development build. Keep it on a trusted workstation until reviewed. For a shared environment require HTTPS, set PUBLIC_ORIGIN to the exact HTTPS origin, restrict registrations using INVITE_CODE, disable demos with DEMO=false, secure database access, restrict network egress and set log retention. Use individual credentials for each account. Session cookies last eight hours. Connections use AES-256-GCM. Conversations and audit metadata, including redacted excerpts, are readable in the database. History displays the latest 80 entries. Snapshots refresh every minute while the overview or connection view is visible. API and model calls have timeouts. No background monitoring, private-network connector, automatic retries of changes, SSO, team roles, hosted deployment or full production security assessment is included.
 
-## Existing checkout
-
-The companion patch targets commit 8bce029 of AI_Devops_Assistant. Run git apply --check Relay-assistant.patch from the repository root before applying with git apply Relay-assistant.patch. It replaces the earlier local dashboard entry points and tests, keeps the earlier disconnected modules on disk, and moves the active path to Express and React. Only the files in this edition are required to run. Git and Linux agents are absent from the active product. The standalone ZIP needs no patch.
-
 ## Docker log analysis
 
 Open Docker → Containers → Manage. The panel reads the latest 60 lines on
@@ -70,15 +66,5 @@ a symptom. Unknown failures have no inferred cause.
 
 ## Source layout
 
-- src/app.js and src/server.js handle HTTP wiring and startup.
-- src/providers handles infrastructure connections and Docker log decoding.
-- src/diagnostics contains active rules and environment checks.
-- src/agents/investigate.js handles investigation requests.
-- src/monitoring handles metrics and execution traces.
-- src/storage contains persistence, and src/demo contains simulated data.
-- src/services/model.js handles optional model calls.
-- web contains the React client. scripts builds the offline preview.
-- tests contains service, diagnostic and local TLS fixture tests.
-
-The older provider-specific agent modules and public assets remain available
-for compatibility. The live analyzer does not use the older services/diagnostics.js.
+See the [backend README](../README.md) for the active module structure.
+Historical files are preserved separately in [legacy](../legacy/README.md).

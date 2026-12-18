@@ -1,0 +1,77 @@
+const { ensure } = require("../utils/ensure");
+const { uuid } = require("../storage/store");
+const { hours } = require("../config/session");
+const { step } = require("../monitoring/trace");
+function registerActionRoutes(app) {
+  app.post("/api/actions/:id", async (req, res) => {
+    ensure(
+      ["approve", "reject"].includes(req.body.decision),
+      "Choose approve or reject.",
+    );
+    const a = await req.space.remove("action", req.params.id);
+    ensure(
+      a && a.until > Date.now(),
+      "This proposal expired or has already been reviewed.",
+      409,
+    );
+    if (req.body.decision === "reject") {
+      await req.audit("Rejected", a.name, a.title);
+      return res.json({ text: "Change rejected." });
+    }
+    const { link, agent } = await req.link(a.link);
+    ensure(
+      link.rev === a.revAt && link.writable && link.kind !== "AWS",
+      "Connection changed. Request a fresh proposal.",
+      409,
+    );
+    await req.audit("Approved", link.name, a.title);
+    let text;
+    try {
+      const current = (await agent.inventory()).find(
+        (r) => r.id === a.target.id,
+      );
+      ensure(
+        current &&
+          current.name === a.target.name &&
+          current.desired === a.target.desired &&
+          current.state === a.target.state,
+        "Target changed. Request a fresh proposal.",
+        409,
+      );
+      await step(a.title, () => agent.change(current, a.replicas));
+      const after = (
+        await step("Verify resource", () => agent.inventory())
+      ).find((r) => r.id === current.id);
+      const ok = a.replicas
+        ? after?.desired === a.replicas && after?.ready === a.replicas
+        : after?.state === "running" && !after.issue;
+      text = ok
+        ? "Verified current state"
+        : "Change submitted. Readiness not yet confirmed";
+      await req.audit(text, link.name, a.title);
+    } catch (e) {
+      await req.audit("Change unconfirmed", link.name, a.title);
+      throw e;
+    }
+    await req.space.add(
+      "chat",
+      {
+        message: a.title,
+        text,
+        trace: req.trace,
+        link: a.link,
+        thread: a.thread,
+        steps: [
+          "Approved change",
+          "Rechecked target",
+          "Submitted operation",
+          text,
+        ],
+      },
+      uuid(),
+      req.user.demo ? hours : 0,
+    );
+    res.json({ text });
+  });
+}
+module.exports = { registerActionRoutes };

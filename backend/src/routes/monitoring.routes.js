@@ -1,0 +1,66 @@
+const { ensure } = require("../utils/ensure");
+const { hash, uuid } = require("../storage/store");
+const { sampleSeries } = require("../demo/samples");
+const { rates } = require("../monitoring/metrics");
+function registerMonitoringRoutes(app) {
+  app.get("/api/log-analysis/:id/:container", async (req, res) => {
+    const { link, agent } = await req.link(req.params.id);
+    ensure(link.kind === "Docker", "Docker connection required.");
+    const row = (await agent.inventory()).find(
+      (r) => r.id === req.params.container,
+    );
+    ensure(row, "Container unavailable.", 404);
+    const report = req.user.demo
+      ? await agent.inspect(row)
+      : await agent.logAnalysis(row);
+    // Emit only derived labels. No raw logs or environment values.
+    res.set("Cache-Control", "no-store").json({
+      at: Date.now(),
+      demo: !!req.user.demo,
+      rootCause: report.rootCause,
+      signals: report.findings.map((f) => f.title),
+    });
+  });
+  app.get("/api/metrics/:id", async (req, res) => {
+    const { link, agent } = await req.link(req.params.id);
+    const minutes = Number(req.query.minutes);
+    ensure([15, 60, 1440, 10080].includes(minutes), "Invalid range.");
+    const row = (await agent.inventory()).find(
+      (r) => r.id === req.query.resource && r.type !== "Deployment",
+    );
+    ensure(row, "Select an available resource.", 404);
+    if (req.user.demo)
+      return res.json({
+        points: sampleSeries(row, minutes),
+        source: "Simulated telemetry",
+      });
+    if (link.kind === "AWS")
+      return res.json({
+        points: await agent.metric(row, minutes),
+        source: "CloudWatch",
+      });
+    const key = "series-" + hash(link._id + ":" + link.rev + ":" + row.id);
+    const latest = (await req.space.all(key, 1))[0];
+    let warning = "";
+    if (!latest || Date.now() - latest.time >= 55000) {
+      try {
+        const point = await agent.metric(row);
+        await req.space.add(key, { point }, uuid(), 7 * 86400000);
+      } catch {
+        warning =
+          "Latest sample unavailable. Check provider access and metrics support.";
+      }
+    }
+    const samples = await req.space.all(key, Math.ceil(minutes * 1.2) + 2);
+    const points = rates(samples.map((r) => r.point).reverse()).filter(
+      (r) => r.at >= Date.now() - minutes * 60000,
+    );
+    res.json({
+      points,
+      warning,
+      source:
+        link.kind === "Docker" ? "Docker Engine" : "Kubernetes Metrics API",
+    });
+  });
+}
+module.exports = { registerMonitoringRoutes };
