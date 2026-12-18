@@ -49,9 +49,9 @@ function kubernetes(c) {
         if (tab === "Events")
           return {
             name: x.involvedObject?.name || name,
-            detail: require("../diagnostics/analyze")
-              .redact(x.reason + " · " + (x.message || ""))
-              .slice(0, 400),
+            detail: diagnose(
+              x.reason + " · " + (x.message || ""),
+            ).evidence.slice(0, 400),
             state: x.type,
           };
         return { name, detail: "Namespace", state: x.status.phase };

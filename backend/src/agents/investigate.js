@@ -1,4 +1,4 @@
-const { redact } = require("../diagnostics/analyze");
+const { redact, diagnose } = require("../diagnostics/analyze");
 const { ensure } = require("../utils/ensure");
 function select(rows, message, last) {
   const s = message.toLowerCase();
@@ -138,7 +138,12 @@ async function investigate({ message, agent, link, last, propose, original }) {
           : "No known error pattern matched the available evidence."),
       target: target.id,
       steps: steps.concat(result.steps),
-      evidence: redact(result.evidence || "").slice(0, 2400),
+      evidence: result.evidence
+        ? (result.evidenceVersion === 1
+            ? result.evidence
+            : diagnose(result.evidence).evidence
+          ).slice(0, 2400)
+        : "",
     };
   }
   if (/why|diagnos|investigate|logs?|troubleshoot|inspect/.test(s))

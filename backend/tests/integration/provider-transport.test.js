@@ -55,7 +55,8 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
           res.writeHead(204);
           return res.end();
         }
-        if (req.url.includes("logs")) return res.end("OOMKilled");
+        if (req.url.includes("logs"))
+          return res.end("OOMKilled\nunknown-secret-abcdef");
         return send({
           State: { ExitCode: 137, OOMKilled: true },
           RestartCount: 3,
@@ -70,6 +71,17 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
         spec: { replicas: 2 },
         status: { readyReplicas: 2 },
       };
+      if (req.url.includes("/events"))
+        return send({
+          items: [
+            {
+              metadata: { name: "test" },
+              reason: "Failed",
+              message: "ECONNREFUSED unknown-event-value-abc",
+              type: "Warning",
+            },
+          ],
+        });
       if (req.url.endsWith("/pods")) return send({ items: [] });
       if (req.url.endsWith("/deployments"))
         return send({ items: [deployment] });
@@ -96,7 +108,9 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
     (await docker.inspect(row)).findings[0].title,
     "Memory pressure",
   );
-  assert.equal((await docker.logAnalysis(row)).rootCause, "Memory pressure");
+  const analysis = await docker.logAnalysis(row);
+  assert.equal(analysis.rootCause, "Memory pressure");
+  assert.doesNotMatch(JSON.stringify(analysis), /unknown-secret-abcdef/);
   await docker.change(row);
   assert.ok(hits.includes("POST /containers/abc/restart?t=10"));
   const kube = connect(
@@ -104,6 +118,16 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
     { endpoint, ca: cert, token: "fixture", namespace: "team" },
     { KUBE_ORIGINS: endpoint },
   );
+  assert.doesNotMatch(
+    JSON.stringify(await kube.group("Events")),
+    /unknown-event-value-abc/,
+  );
+  const untrusted = connect(
+    "Kubernetes",
+    { endpoint, token: "fixture", namespace: "team" },
+    { KUBE_ORIGINS: endpoint },
+  );
+  await assert.rejects(untrusted.inventory(), /self.signed|certificate/i);
   const [deployment] = await kube.inventory();
   assert.equal(deployment.ready, 2);
   assert.deepEqual(await kube.change(deployment, 3), {

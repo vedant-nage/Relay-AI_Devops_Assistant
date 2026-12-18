@@ -3,7 +3,7 @@ const { uuid } = require("../storage/store");
 const { hours } = require("../config/session");
 const { step } = require("../monitoring/trace");
 const { investigate } = require("../agents/investigate");
-const { redact } = require("../diagnostics/analyze");
+const { redact, diagnose } = require("../diagnostics/analyze");
 function registerAssistantRoutes(app) {
   app.post("/api/chat", async (req, res) => {
     const { id, message, assist, thread = "main" } = req.body;
@@ -18,6 +18,8 @@ function registerAssistantRoutes(app) {
       "Enter a request up to 1,000 characters.",
     );
     const { agent: rawAgent, link } = await req.link(id);
+    await req.loadCredentialFilter();
+    const safeText = (value) => redact(req.scrub(value));
     const agent = {
       inventory: () =>
         step(link.kind + " · Inventory", () => rawAgent.inventory()),
@@ -39,14 +41,21 @@ function registerAssistantRoutes(app) {
     const propose = (data) =>
       req.space.add(
         "action",
-        {
+        req.scrub({
           ...data,
+          target: {
+            id: data.target.id,
+            name: data.target.name,
+            state: data.target.state,
+            desired: data.target.desired,
+            type: data.target.type,
+          },
           link: id,
           thread,
           revAt: link.rev,
           name: link.name,
           until: Date.now() + 300000,
-        },
+        }),
         uuid(),
         300000,
       );
@@ -67,8 +76,14 @@ function registerAssistantRoutes(app) {
         );
         const prompt = JSON.stringify({
           provider: link.kind,
-          question: redact(message),
-          evidence: context?.evidence || null,
+          question: safeText(message),
+          evidence: context
+            ? safeText(
+                context.evidenceVersion === 1
+                  ? context.evidence
+                  : diagnose(context.evidence).evidence,
+              )
+            : null,
         });
         const reply = await step("AI · " + req.ai.stats.provider, () =>
           req.ai.explain(
@@ -77,7 +92,7 @@ function registerAssistantRoutes(app) {
           ),
         );
         result = {
-          text: redact(reply),
+          text: safeText(reply),
           model: req.ai.stats.provider,
           steps: [
             context ? "Included the reviewed evidence" : "Question only",
@@ -87,7 +102,7 @@ function registerAssistantRoutes(app) {
       } else if (assist === true) {
         ensure(req.ai.stats.provider !== "off", "Model routing is disabled.");
         const intent = await step("Select read tool", () =>
-          req.ai.route(link.kind, redact(message)),
+          req.ai.route(link.kind, safeText(message)),
         );
         const query = {
           inventory: "show resources",
@@ -130,14 +145,15 @@ function registerAssistantRoutes(app) {
     }
     const row = await req.space.add(
       "chat",
-      {
+      req.scrub({
         ...result,
+        evidenceVersion: 1,
         trace: req.trace,
         thread,
         duration: Date.now() - started,
-        message: redact(message),
+        message: safeText(message),
         link: id,
-      },
+      }),
       uuid(),
       req.user.demo ? hours : 0,
     );
@@ -156,9 +172,18 @@ function registerAssistantRoutes(app) {
     const row = await req.space.get("chat", req.params.id);
     ensure(row?.evidence, "No evidence available.", 404);
     ensure(req.ai.stats.provider !== "off", "AI is disabled.");
+    await req.loadCredentialFilter();
     let text;
     try {
-      text = await req.ai.explain(row.evidence);
+      text = await req.ai.explain(
+        redact(
+          req.scrub(
+            row.evidenceVersion === 1
+              ? row.evidence
+              : diagnose(row.evidence).evidence,
+          ),
+        ),
+      );
     } catch (e) {
       ensure(
         false,
@@ -172,7 +197,7 @@ function registerAssistantRoutes(app) {
       link: row.link,
       thread: row.thread,
       message: "Explain the selected evidence",
-      text: redact(text),
+      text: redact(req.scrub(text)),
     });
     await req.audit("AI explanation", req.ai.stats.provider);
     res.json({});

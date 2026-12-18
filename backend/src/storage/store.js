@@ -14,6 +14,7 @@ async function database(env) {
           mode: 0o600,
           flag: "wx",
         });
+      fs.chmodSync(".vault-key", 0o600);
       key = fs.readFileSync(".vault-key", "utf8").trim();
     }
   }
@@ -55,6 +56,10 @@ async function database(env) {
     close = () => client.close();
   } else {
     const { DatabaseSync } = require("node:sqlite");
+    if (env.MEMORY !== "true") {
+      fs.closeSync(fs.openSync("workspace.db", "a", 0o600));
+      fs.chmodSync("workspace.db", 0o600);
+    }
     const db = new DatabaseSync(
       env.MEMORY === "true" ? ":memory:" : "workspace.db",
     );

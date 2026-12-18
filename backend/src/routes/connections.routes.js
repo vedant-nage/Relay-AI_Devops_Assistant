@@ -20,11 +20,12 @@ function registerConnectionRoutes(app, { adapter, env, db }) {
         ["Docker", "Kubernetes", "AWS"].includes(kind),
       "Choose a provider.",
     );
+    req.secretFilter.addCredentials(credentials);
     const agent = adapter(kind, credentials, env);
     await agent.inventory();
     const key = prior ? prior._id : uuid();
     const doc = {
-      name: name.trim(),
+      name: req.scrub(name.trim()),
       kind,
       writable: kind !== "AWS" && writable === true,
       secret: db.seal(credentials, req.user.id + key),

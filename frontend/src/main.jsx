@@ -280,16 +280,54 @@ const labels = {
 };
 function Connect({ edit, close, save, busy, err }) {
   const [kind, choose] = state(edit.kind || "Docker");
+  const [pasteKey, setPasteKey] = state(false);
+  const [keyError, setKeyError] = state("");
+  const [reading, setReading] = state(false);
   return (
     <div className="shade">
       <form
         className="modal"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
+          if (busy || reading) return;
+          const form = e.currentTarget;
           const { name, writable, ...credentials } = Object.fromEntries(
-            new FormData(e.target),
+            new FormData(form),
           );
-          save({ id: edit._id, name, kind, credentials, writable: !!writable });
+          setKeyError("");
+          setReading(true);
+          try {
+            if (kind === "Docker" && credentials.key instanceof File) {
+              if (!credentials.key.size || credentials.key.size >= 32000) {
+                setKeyError(
+                  "Choose a PEM private key file smaller than 32 KB.",
+                );
+                return;
+              }
+              credentials.key = await credentials.key.text();
+            }
+            // Clear credential fields after reading them; never save them in component state.
+            for (const field of [
+              "key",
+              "token",
+              "accessKeyId",
+              "secretAccessKey",
+              "sessionToken",
+            ])
+              if (form.elements.namedItem(field))
+                form.elements.namedItem(field).value = "";
+            save({
+              id: edit._id,
+              name,
+              kind,
+              credentials,
+              writable: !!writable,
+            });
+          } catch {
+            setKeyError("Could not read the private key file.");
+          } finally {
+            setReading(false);
+          }
         }}
       >
         <div className="row between">
@@ -332,10 +370,47 @@ function Connect({ edit, close, save, busy, err }) {
             <label key={f}>
               {labels[f]}
               {kind === "Kubernetes" && f === "ca" ? " (optional)" : ""}
-              {["ca", "key", "cert"].includes(f) ? (
+              {f === "key" ? (
+                <>
+                  {pasteKey ? (
+                    <textarea
+                      name={f}
+                      rows="3"
+                      autoComplete="off"
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      required
+                      placeholder="Paste PEM private key"
+                      style={{ WebkitTextSecurity: "disc" }}
+                    />
+                  ) : (
+                    <input
+                      name={f}
+                      type="file"
+                      accept=".pem,.key,.txt"
+                      required
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="plain"
+                    onClick={() => setPasteKey(!pasteKey)}
+                  >
+                    {pasteKey
+                      ? "Choose a key file instead"
+                      : "Paste key instead"}
+                  </button>
+                  {pasteKey && (
+                    <small>
+                      Private key text may be visible in some browsers.
+                    </small>
+                  )}
+                </>
+              ) : ["ca", "cert"].includes(f) ? (
                 <textarea
                   rows="2"
                   autoComplete="off"
+                  spellCheck={false}
                   name={f}
                   required={kind === "Docker"}
                 />
@@ -343,6 +418,8 @@ function Connect({ edit, close, save, busy, err }) {
                 <input
                   required={f !== "sessionToken"}
                   type={/token|key/i.test(f) ? "password" : "text"}
+                  spellCheck={false}
+                  autoCapitalize="none"
                   placeholder={
                     f === "endpoint"
                       ? "https://host:port"
@@ -368,8 +445,8 @@ function Connect({ edit, close, save, busy, err }) {
             {kind === "Docker" ? "container restarts" : "deployment scaling"}
           </label>
         )}
-        <div className="err">{err}</div>
-        <button disabled={busy} className="primary">
+        <div className="err">{keyError || err}</div>
+        <button disabled={busy || reading} className="primary">
           Test and save <ArrowRight />
         </button>
       </form>

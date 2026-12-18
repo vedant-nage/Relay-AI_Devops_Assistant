@@ -54,40 +54,50 @@ const rules = [
 function redact(text) {
   return text
     .replace(
+      /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
+      "[token removed]",
+    )
+    .replace(
+      /\b(?:gh[pousr]_|github_pat_|xox[baprs]-|gsk_|sk-|AIza)[A-Za-z0-9_-]{12,}\b/g,
+      "[credential removed]",
+    )
+    .replace(
       /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,
       "[private key removed]",
     )
     .replace(
-      /^.*(?:[A-Z_][A-Z0-9_]*\s*=|authorization|cookie|password|passwd|token|secret|api[-_ ]?key|bearer\s|AKIA[A-Z0-9]{16}|gh[pousr]_|gsk_|sk-[a-z0-9]{12}|:\/\/[^\s/]+@).*$/gim,
+      /^.*(?:[A-Z_][A-Z0-9_]*\s*=|authorization|cookie|password|passwd|token|secret|credential|private[-_ ]?key|api[-_ ]?key|bearer\s|AKIA[A-Z0-9]{16}|gh[pousr]_|gsk_|sk-[a-z0-9]{12}|:\/\/[^\s/]+@).*$/gim,
       "[sensitive line removed]",
     )
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]+/gi, "[email]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]");
 }
 function diagnose(text, entries) {
-  const rows = [
-    ...new Set(
-      redact(text)
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
-  ];
   const findings = rules
-    .filter(([re]) => rows.some((s) => re.test(s)))
+    .filter(([re]) => re.test(text))
     .map(([, title, next]) => ({ title, next }));
   findings.unshift(...environmentFindings(text, entries));
   const rootCause =
     findings.find((f) => f.title !== "Container restart loop")?.title || null;
-  const relevant = rows.filter(
-    (s) =>
-      rules.some(([re]) => re.test(s)) ||
-      /warn|error|failed|exception|fatal|timeout/i.test(s),
-  );
-  const evidence = [...new Set([...relevant.slice(-15), ...rows.slice(-5)])]
-    .map((s) => s.slice(0, 240))
-    .join("\n")
-    .slice(0, 2400);
-  return { rootCause, findings, evidence, originalChars: text.length };
+  // Only fixed diagnostic labels and validated variable names leave the analyzer.
+  const evidence = findings.length
+    ? findings
+        .map(
+          (f) =>
+            f.title +
+            (f.title === "Memory pressure"
+              ? " (OOMKilled or memory-limit signal)"
+              : ""),
+        )
+        .join("\n")
+        .slice(0, 2400)
+    : "No recognized diagnostic signals. Raw logs withheld.";
+  return {
+    rootCause,
+    findings,
+    evidence,
+    evidenceVersion: 1,
+    originalChars: text.length,
+  };
 }
 module.exports = { diagnose, redact };

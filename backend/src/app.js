@@ -28,7 +28,7 @@ async function createApp(
       contentSecurityPolicy: {
         directives: { "upgrade-insecure-requests": null },
       },
-      strictTransportSecurity: false,
+      strictTransportSecurity: env.PUBLIC_ORIGIN ? undefined : false,
     }),
   );
   app.use(express.json({ limit: "128kb" }));
@@ -52,7 +52,9 @@ async function createApp(
   app.use("/api", (_req, res) =>
     res.status(404).json({ error: "Unknown operation." }),
   );
-  app.use(express.static(require("node:path").join(__dirname, "../../frontend/dist")));
+  app.use(
+    express.static(require("node:path").join(__dirname, "../../frontend/dist")),
+  );
   app.use(handleError);
   return app;
 }

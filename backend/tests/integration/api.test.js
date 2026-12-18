@@ -317,3 +317,33 @@ test("live analysis restricts inventory and strips raw evidence", async (t) => {
   assert.match(result.rootCause, /DATABASE_URL.*absent/);
   assert.doesNotMatch(JSON.stringify(result), /private-value/);
 });
+
+test("known connection credential is removed from chat history and AI requests", async (t) => {
+  const requests = [];
+  const { a, id, entry } = await fixture(t, async (_url, options) => {
+    requests.push(JSON.parse(options.body).messages[1].content);
+    return {
+      ok: true,
+      json: async () => ({ message: { content: "fixture-private" } }),
+    };
+  });
+  await a("links", {
+    ...entry,
+    name: "another",
+    credentials: { token: "separate-value-482" },
+  });
+  const result = await a("chat", {
+    id,
+    assist: "answer",
+    message: "Explain fixture-private and separate-value-482",
+  });
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /fixture-private|separate-value-482/,
+  );
+  assert.doesNotMatch(requests[0], /fixture-private|separate-value-482/);
+  assert.doesNotMatch(
+    JSON.stringify(await a("state")),
+    /fixture-private|separate-value-482/,
+  );
+});

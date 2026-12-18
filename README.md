@@ -53,12 +53,12 @@ image. See [deployment and configuration](backend/docs/local-development.md).
 ## Docker Compose
 
 From the repository root, copy `.env.example` to `.env`, set a unique
-32-byte hex `VAULT_KEY`, then run:
+32-byte hex value for `VAULT_KEY`, `MONGO_ROOT_PASSWORD` and `MONGO_APP_PASSWORD` (three different values), then run:
 
 ```sh
 docker compose up --build
 ```
 
-The backend and MongoDB are run by Compose. The frontend is built in its
+The backend uses a dedicated database user with read/write access only to Relay. Existing unauthenticated MongoDB volumes need the migration described in [security documentation](backend/docs/security.md) before starting the updated Compose configuration. No volume should be deleted. The backend and MongoDB are run by Compose. The frontend is built in its
 own build stage and served by the backend on port 5000. For a local backend
 without Docker, copy the environment example to `backend/.env` if needed.

@@ -19,7 +19,7 @@ function registerRunTrace(app) {
     runs.set(key, trace);
     setTimeout(() => runs.delete(key), 180000).unref();
     req.trace = trace;
-    traceRun(trace, next);
+    traceRun(trace, next, req.scrub);
   });
 }
 module.exports = { registerRunTrace };

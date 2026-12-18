@@ -1,3 +1,4 @@
+const { diagnose } = require("../diagnostics/analyze");
 function registerWorkspaceRoutes(app, { root, cookie, models }) {
   app.post("/api/logout", async (req, res) => {
     await root.remove("session", req.sid);
@@ -9,6 +10,7 @@ function registerWorkspaceRoutes(app, { root, cookie, models }) {
     const [links, history, actions, chat] = await Promise.all(
       ["link", "audit", "action", "chat"].map((t) => space.all(t)),
     );
+    await req.loadCredentialFilter();
     res.json({
       links: links.map(({ _id, name, kind, writable, time }) => ({
         _id,
@@ -19,7 +21,13 @@ function registerWorkspaceRoutes(app, { root, cookie, models }) {
       })),
       history,
       actions: actions.filter((a) => a.until > Date.now()),
-      chat: chat.reverse(),
+      chat: chat
+        .reverse()
+        .map((row) =>
+          row.evidence && row.evidenceVersion !== 1
+            ? { ...row, evidence: diagnose(row.evidence).evidence }
+            : row,
+        ),
       usage: req.ai.stats,
     });
   });

@@ -33,3 +33,34 @@ test("reads multiplexed logs, raw TTY and rejects incomplete frames", () => {
   assert.equal(decodeLogs(Buffer.from("plain"), true), "plain");
   assert.throws(() => decodeLogs(frame.subarray(0, 9), false));
 });
+
+test("unstructured secrets never become diagnostic evidence, even without labels", () => {
+  const report = diagnose(
+    "ECONNREFUSED OOMKilled\nunknown-value-7dbcf8ac\npostgres://alice:unlabeled@database\nAuthorization: hidden",
+  );
+  assert.match(report.evidence, /OOMKilled/);
+  assert.match(report.evidence, /Connection refused/);
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /unknown-value|unlabeled|hidden|postgres:\/\//,
+  );
+});
+
+test("a configured value cannot be reported as a variable name", () => {
+  const report = diagnose("Missing environment variable: PRIVATE_VALUE_12345", [
+    "API_KEY=PRIVATE_VALUE_12345",
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_VALUE_12345/);
+});
+
+test("secret filter removes exact and encoded credentials from nested output", () => {
+  const { createSecretFilter } = require("../../src/security/secrets");
+  const filter = createSecretFilter({ GROQ_API_KEY: "synthetic-server-value" });
+  filter.addCredentials({ token: "synthetic/connection+value" });
+  const result = filter.scrub({
+    message: "synthetic-server-value",
+    nested: ["synthetic/connection+value", "synthetic%2Fconnection%2Bvalue"],
+  });
+  assert.doesNotMatch(JSON.stringify(result), /synthetic/);
+  assert.equal(result.nested.length, 2);
+});

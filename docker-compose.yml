@@ -5,17 +5,45 @@ services:
       dockerfile: Dockerfile
     ports:
       - "127.0.0.1:5000:5000"
-    env_file: .env
     environment:
       BIND: 0.0.0.0
       PORT: 5000
-      MONGO_URL: mongodb://database:27017/relay
+      MONGO_URL: mongodb://relay-app:${MONGO_APP_PASSWORD:?Generate a 32-byte hex MONGO_APP_PASSWORD in .env}@database:27017/relay?authSource=relay
       VAULT_KEY: ${VAULT_KEY:?Generate a 32-byte hex VAULT_KEY in .env}
+      AI_PROVIDER: ${AI_PROVIDER:-off}
+      AI_CALL_LIMIT: ${AI_CALL_LIMIT:-10}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DOCKER_ORIGINS: ${DOCKER_ORIGINS:-}
+      KUBE_ORIGINS: ${KUBE_ORIGINS:-}
+      INVITE_CODE: ${INVITE_CODE:-}
+      DEMO: ${DEMO:-true}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     depends_on:
-      - database
+      database:
+        condition: service_healthy
   database:
     image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: relay-admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Generate a unique MongoDB administrator password in .env}
+      MONGO_INITDB_DATABASE: relay
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Generate a 32-byte hex MONGO_APP_PASSWORD in .env}
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --host
+        - database
+        - --eval
+        - 'db.getSiblingDB("relay").auth({user:"relay-app",pwd:process.env.MONGO_APP_PASSWORD}); if (!db.runCommand({connectionStatus:1}).authInfo.authenticatedUsers.some(u => u.user === "relay-app" && u.db === "relay")) quit(1)'
+      interval: 5s
+      timeout: 5s
+      retries: 20
     volumes:
       - relaydata:/data/db
+      - ./deploy/mongo/init-app.js:/docker-entrypoint-initdb.d/10-relay-app.js:ro
 volumes:
   relaydata:

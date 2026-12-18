@@ -55,7 +55,7 @@ function registerActionRoutes(app) {
     }
     await req.space.add(
       "chat",
-      {
+      req.scrub({
         message: a.title,
         text,
         trace: req.trace,
@@ -67,7 +67,7 @@ function registerActionRoutes(app) {
           "Submitted operation",
           text,
         ],
-      },
+      }),
       uuid(),
       req.user.demo ? hours : 0,
     );

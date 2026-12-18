@@ -15,6 +15,7 @@ function transport(c, path, method, body, plain) {
         method,
         headers,
         agent: false,
+        rejectUnauthorized: true,
         ca: c.ca || undefined,
         cert: c.cert || undefined,
         key: c.key || undefined,

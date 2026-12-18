@@ -56,3 +56,5 @@ npm --prefix ../frontend run preview
 
 The third command generates an offline HTML demo. Build artifacts, installed
 dependencies, local databases and secret configuration should remain untracked.
+
+See [security boundaries](docs/security.md) for credential handling and deployment precautions.

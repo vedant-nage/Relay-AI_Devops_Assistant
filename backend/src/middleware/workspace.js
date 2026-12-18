@@ -1,3 +1,4 @@
+const { createSecretFilter } = require("../security/secrets");
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { simulated } = require("../demo/samples");
@@ -7,16 +8,38 @@ function registerWorkspace(app, { db, env, adapter, modelFetch, models }) {
   app.use("/api", (req, res, next) => {
     ensure(req.user, "Sign in again.", 401);
     const { space, user } = req;
+    const filter = createSecretFilter(env);
+    req.secretFilter = filter;
+    req.scrub = filter.scrub;
+    req.loadCredentialFilter = async () => {
+      if (!user.demo) {
+        for (const link of await space.all("link", 80)) {
+          if (link.secret) {
+            try {
+              filter.addCredentials(db.open(link.secret, user.id + link._id));
+            } catch {
+              /* Unreadable credentials must be replaced or disconnected. */
+            }
+          }
+        }
+      }
+    };
+    const json = res.json.bind(res);
+    res.json = (value) => json(filter.scrub(value));
     req.audit = (action, label, detail = "") =>
       space.add(
         "audit",
-        { action, label, detail },
+        filter.scrub({ action, label, detail }),
         uuid(),
         user.demo ? hours : 0,
       );
     req.link = async (id) => {
       const link = await space.get("link", String(id));
       ensure(link, "Connection unavailable.", 404);
+      const credentials = user.demo
+        ? null
+        : db.open(link.secret, user.id + link._id);
+      filter.addCredentials(credentials);
       const agent = user.demo
         ? simulated(link, async (c) => {
             ensure(
@@ -25,7 +48,7 @@ function registerWorkspace(app, { db, env, adapter, modelFetch, models }) {
               409,
             );
           })
-        : adapter(link.kind, db.open(link.secret, user.id + link._id), env);
+        : adapter(link.kind, credentials, env);
       return { link, agent };
     };
     if (!user.demo && !models.has(user.id))
