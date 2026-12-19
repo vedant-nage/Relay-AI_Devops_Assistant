@@ -29,7 +29,12 @@ async function step(operation, fn) {
     item.status = "Failed";
     item.summary = /^Provider status \d+$/.test(e.message)
       ? e.message
-      : e.name === "AbortError"
+      : [
+            "AbortError",
+            "TimeoutError",
+            "MongoOperationTimeoutError",
+            "MongoServerSelectionError",
+          ].includes(e.name)
         ? "Timed out"
         : "Operation unavailable";
     throw e;

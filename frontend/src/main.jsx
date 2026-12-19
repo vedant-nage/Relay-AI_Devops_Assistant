@@ -47,23 +47,30 @@ function switchWorkspace(id) {
 }
 async function api(path, data, method) {
   if (window.relayPreview) return window.relayPreview(path, data, method);
-  const res = await fetch("/api/" + path, {
-    method: method || (data ? "POST" : "GET"),
-    headers: {
-      "X-Copilot": "web",
-      "Content-Type": "application/json",
-      ...(workspaceSelection()
-        ? { "X-Relay-Workspace": workspaceSelection() }
-        : {}),
-    },
-    body: data ? JSON.stringify(data) : undefined,
-  });
-  const result = await res.json();
-  if (!res.ok) {
-    if (res.status === 401 && path.indexOf("/login") < 0) location.reload();
-    throw Error(result.error || "Try again in a moment.");
+  try {
+    const res = await fetch("/api/" + path, {
+      signal: AbortSignal.timeout(90000),
+      method: method || (data ? "POST" : "GET"),
+      headers: {
+        "X-Copilot": "web",
+        "Content-Type": "application/json",
+        ...(workspaceSelection()
+          ? { "X-Relay-Workspace": workspaceSelection() }
+          : {}),
+      },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    const result = await res.json();
+    if (!res.ok) {
+      if (res.status === 401 && path.indexOf("/login") < 0) location.reload();
+      throw Error(result.error || "Try again in a moment.");
+    }
+    return result;
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      throw Error("Request timed out. Refresh state before retrying a change.");
+    throw error;
   }
-  return result;
 }
 const names = [
   "Overview",

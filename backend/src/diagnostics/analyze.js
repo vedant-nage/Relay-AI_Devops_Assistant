@@ -1,3 +1,4 @@
+const { redactKnownTokens } = require("../security/secrets");
 const { environmentFindings } = require("./environment");
 const rules = [
   [
@@ -88,19 +89,7 @@ const rules = [
   ],
 ];
 function redact(text) {
-  return text
-    .replace(
-      /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
-      "[token removed]",
-    )
-    .replace(
-      /\b(?:gh[pousr]_|github_pat_|xox[baprs]-|gsk_|sk-|AIza)[A-Za-z0-9_-]{12,}\b/g,
-      "[credential removed]",
-    )
-    .replace(
-      /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,
-      "[private key removed]",
-    )
+  return redactKnownTokens(text)
     .replace(
       /^.*(?:[A-Z_][A-Z0-9_]*\s*=|authorization|cookie|password|passwd|token|secret|credential|private[-_ ]?key|api[-_ ]?key|bearer\s|AKIA[A-Z0-9]{16}|gh[pousr]_|gsk_|sk-[a-z0-9]{12}|:\/\/[^\s/]+@).*$/gim,
       "[sensitive line removed]",

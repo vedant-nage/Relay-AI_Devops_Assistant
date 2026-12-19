@@ -42,6 +42,12 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
     (req, res) => {
       const send = (data) => res.end(JSON.stringify(data));
       hits.push(req.method + " " + req.url);
+      if (req.url === "/slow") return;
+      if (req.url === "/truncated") {
+        res.writeHead(200, { "content-length": 1000 });
+        res.write("partial");
+        return setTimeout(() => res.destroy(), 10);
+      }
       if (req.url.startsWith("/containers")) {
         if (!req.socket.authorized) {
           res.writeHead(403);
@@ -97,6 +103,15 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
   await new Promise((r) => server.once("listening", r));
   t.after(() => server.close());
   const endpoint = "https://127.0.0.1:" + server.address().port;
+  const { transport } = require("../../src/providers/http-transport");
+  await assert.rejects(
+    transport({ endpoint, ca: cert }, "/slow", "GET", null, false, 100),
+    /aborted/i,
+  );
+  await assert.rejects(
+    transport({ endpoint, ca: cert }, "/truncated", "GET", null, true, 1000),
+    /Incomplete|aborted|socket hang up/i,
+  );
   const docker = connect(
     "Docker",
     { endpoint, ca: cert, cert, key },

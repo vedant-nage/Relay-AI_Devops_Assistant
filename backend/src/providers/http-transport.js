@@ -5,12 +5,27 @@ function call(c, path, method = "GET", body = null, plain = false) {
     transport(c, path, method, body, plain),
   );
 }
-function transport(c, path, method, body, plain) {
+function transport(c, path, method, body, plain, timeoutMs = 12000) {
+  // Do not let resource identifiers alter the configured origin or traverse
+  // provider API paths. Private origins remain an explicit admin opt-in.
+  const origin = new URL(c.endpoint);
+  const target = new URL(c.endpoint + path);
+  if (
+    origin.protocol !== "https:" ||
+    origin.origin !== c.endpoint ||
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    /%(?:2f|5c|00|25)/i.test(path.split("?")[0]) ||
+    target.origin !== origin.origin ||
+    target.hash ||
+    path.split("?")[0] !== target.pathname
+  )
+    throw Error("Invalid provider request path");
   const headers = c.token ? { authorization: "Bearer " + c.token } : {};
   if (body) headers["content-type"] = "application/merge-patch+json";
   return new Promise((resolve, reject) => {
     const req = https.request(
-      c.endpoint + path,
+      target,
       {
         method,
         headers,
@@ -19,12 +34,16 @@ function transport(c, path, method, body, plain) {
         ca: c.ca || undefined,
         cert: c.cert || undefined,
         key: c.key || undefined,
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(timeoutMs),
       },
       (res) => {
         const chunks = [];
         let bytes = 0;
         res.on("error", reject);
+        res.on("aborted", () => reject(Error("Incomplete provider response")));
+        res.on("close", () => {
+          if (!res.complete) reject(Error("Incomplete provider response"));
+        });
         res.on("data", (chunk) => {
           bytes += chunk.length;
           if (bytes > 4e6) res.destroy(new Error("Payload limit"));
@@ -48,4 +67,4 @@ function transport(c, path, method, body, plain) {
     req.end(body ? JSON.stringify(body) : undefined);
   });
 }
-module.exports = { call };
+module.exports = { call, transport };

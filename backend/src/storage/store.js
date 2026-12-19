@@ -64,7 +64,17 @@ async function database(env) {
     membershipsFor;
   if (env.MONGO_URL) {
     const { MongoClient } = require("mongodb"),
-      client = await new MongoClient(env.MONGO_URL).connect();
+      client = new MongoClient(env.MONGO_URL, {
+        serverSelectionTimeoutMS: 10000,
+        connectTimeoutMS: 10000,
+        timeoutMS: 15000,
+      });
+    try {
+      await client.connect();
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
     const mongo = client.db();
     const col = mongo.collection("workspace");
     try {

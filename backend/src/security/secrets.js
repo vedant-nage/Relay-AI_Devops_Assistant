@@ -2,6 +2,27 @@ const MARKER = "[credential removed]";
 const sensitiveField =
   /^(?:token|key|accessKeyId|secretAccessKey|sessionToken|password|cert|ca)$/i;
 
+// High-confidence token formats can appear in provider output even when Relay
+// has never been configured with that credential. Keep this narrow: pairing
+// tokens and ordinary resource identifiers must still round-trip unchanged.
+function redactKnownTokens(value) {
+  return value
+    .replace(
+      /\b(?:xsmtpsib-|xkeysib-|gh[pousr]_|github_pat_|xox[baprs]-|gsk_|sk-|AIza)[A-Za-z0-9_-]{12,}\b/g,
+      MARKER,
+    )
+    .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, MARKER)
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, MARKER)
+    .replace(
+      /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,
+      MARKER,
+    )
+    .replace(
+      /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+(?::[^\s/@]*)?@/gi,
+      "$1" + MARKER + "@",
+    );
+}
+
 // Request-scoped values only. Never cache decrypted credentials across requests.
 function createSecretFilter(env = {}) {
   const values = new Set();
@@ -42,7 +63,7 @@ function createSecretFilter(env = {}) {
     let result = value;
     for (const secret of [...values].sort((a, b) => b.length - a.length))
       result = result.split(secret).join(MARKER);
-    return result;
+    return redactKnownTokens(result);
   }
   function scrub(value) {
     if (typeof value === "string") return text(value);
@@ -59,4 +80,4 @@ function createSecretFilter(env = {}) {
   }
   return { add, addCredentials, text, scrub };
 }
-module.exports = { createSecretFilter };
+module.exports = { createSecretFilter, redactKnownTokens };
