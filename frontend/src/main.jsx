@@ -416,7 +416,7 @@ function Login({
 const fields = {
   Docker: ["endpoint", "ca", "cert", "key"],
   Kubernetes: ["endpoint", "namespace", "token", "ca"],
-  AWS: ["region", "accessKeyId", "secretAccessKey", "sessionToken"],
+  AWS: ["region", "roleArn"],
 };
 const labels = {
   endpoint: "HTTPS endpoint",
@@ -435,7 +435,7 @@ function Connect({ edit, close, save, busy, err, user }) {
   const [direct, setDirect] = state(false);
   const [code, setCode] = state("");
   const paired = !direct && kind === "Docker" && !edit._id;
-  const specialized = !direct && kind !== "Docker";
+  const specialized = kind === "AWS" || (!direct && kind !== "Docker");
   const [pasteKey, setPasteKey] = state(false);
   const [keyError, setKeyError] = state("");
   const [reading, setReading] = state(false);
@@ -530,7 +530,7 @@ function Connect({ edit, close, save, busy, err, user }) {
             placeholder="e.g. Staging"
           />
         </label>
-        {(!edit._id || kind !== "Docker") && (
+        {kind !== "AWS" && (!edit._id || kind !== "Docker") && (
           <label className="row">
             <input
               type="checkbox"
@@ -555,7 +555,7 @@ function Connect({ edit, close, save, busy, err, user }) {
             <p>
               Use a read-only IAM role. Your external ID is{" "}
               <code>{user.id}</code>. The administrator must allow this role for
-              your account.
+              your account. Permanent access keys are not accepted.
             </p>
           ) : (
             <p>

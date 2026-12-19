@@ -29,13 +29,11 @@ async function inventoryPages(readPage, signal) {
   return rows;
 }
 function aws(c, temporary) {
+  if (typeof temporary !== "function")
+    throw Error("AWS role credentials required");
   const config = {
     region: c.region,
-    credentials: temporary || {
-      accessKeyId: c.accessKeyId,
-      secretAccessKey: c.secretAccessKey,
-      sessionToken: c.sessionToken || undefined,
-    },
+    credentials: temporary,
     maxAttempts: 2,
     ignoreConfiguredEndpointUrls: true,
   };
@@ -51,7 +49,13 @@ function aws(c, temporary) {
     metric: (r, minutes) => cloud(config, r, minutes),
     async inventory() {
       const deadline = AbortSignal.timeout(30000);
-      await send(STSClient, new GetCallerIdentityCommand({}), deadline);
+      const identity = await send(
+        STSClient,
+        new GetCallerIdentityCommand({}),
+        deadline,
+      );
+      if (identity.Account !== c.roleArn.split(":")[4])
+        throw Error("AWS account mismatch");
       return inventoryPages(
         (NextToken) =>
           send(

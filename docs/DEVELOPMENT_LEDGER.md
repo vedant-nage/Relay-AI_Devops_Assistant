@@ -26,6 +26,7 @@ Planned → In progress → Implemented → Tested → Verified. Deferred items 
 | REL-001 | Audit existing functionality | Completed for security and timeouts; broader product audit pending |
 | REL-002 | Essential security hardening | Implemented and locally tested; live validation pending |
 | REL-003 | Missing request timeouts | Implemented and locally tested; live validation pending |
+| REL-014 | AWS infrastructure security | Implemented and locally tested; live IAM validation pending |
 | REL-004 | Evidence-based root cause analysis | Planned |
 | REL-005 | Remediation verification | Planned |
 | REL-006 | Connector failure notifications | Planned |
@@ -53,7 +54,7 @@ Planned → In progress → Implemented → Tested → Verified. Deferred items 
 
 ## Development rules
 - No paid services, Linux agent, duplicate functionality, or phase names in code.
-- Audit existing implementation before changes. No push without approval.
+- Audit existing implementation before changes. Commit and push each completed, tested change to main under standing owner approval (2026-12-19); honor any later request to withhold a push.
 - Disable AI providers for tests that do not require them; use isolated disposable dependencies.
 - Never record credentials in this ledger.
 - Record date, task ID, changes, test evidence, blockers, commit reference and next step after each work session.
@@ -88,3 +89,12 @@ Feedback summary: developers described manually joining logs by request ID, shor
 - Limitations: trusted private provider endpoints remain allowed; these changes do not provide universal SSRF/DNS-rebinding protection or complete secret discovery. MongoDB and AWS deadlines not verified against live services; browser timeout not tested in a live browser. An externally dispatched change may still complete after a client timeout. Accounts with more than 20 EC2 inventory pages receive an error instead of incomplete results. Full live tests and production hardening remain deferred.
 - Commit: this entry is included in the security/deadline commit; use the Git history for its immutable SHA.
 - Next: audit evidence-based root cause analysis (REL-004) and existing remediation verification (REL-005) before new implementation.
+
+## 2026-12-19 — AWS infrastructure security (REL-014)
+- Baseline: GitHub main `a69b6d7bb7fec0da23a0f1a843b286434d32c5ee`. Existing delegated role integration, tenant-specific external IDs, encrypted link storage and read-only AWS operations were retained.
+- Removed direct AWS access-key authentication from the connection UI and backend; old AWS links must be replaced with an approved IAM role and pass trust verification before use. Old encrypted values remain until the connection is replaced or deleted; users should revoke old keys in AWS.
+- Enforced unique allowlisted role assignment per Relay owner; checked the STS assumed-role ARN, account, session name and expiration; coalesced concurrent credential refreshes and rechecked authorization before returning cached credentials.
+- Added explicit read-only STS session policy restricting EC2 and CloudWatch to the chosen region, allowing only S3 bucket listing and identity checks in addition; rejected role trust policies that accept missing or incorrect external IDs during onboarding. Added customer trust and reader permission templates under `deploy/aws/`.
+- Verified: backend `AI_PROVIDER=off npm test` 112 passed / 0 failed / 0 skipped; frontend `npm run build` passed. Five new regression cases cover policy restrictions, trust probes, malformed sessions, direct-key API rejection and existing-link migration. No actual AWS calls or paid resources used.
+- Limitations: AWS policy enforcement and provider identity validation are mocked, not live-tested; only commercial AWS partition supported. S3 list is account-wide; live CloudWatch reads may incur charges. Trust checks occur on connection creation/replacement, not continuously. Removing a link stops new Relay access; issued STS sessions may remain valid until expired or revoked in AWS. AWS write/remediation roles remain intentionally deferred. No cloud resources or IAM policies were changed.
+- Next: evidence-based root cause analysis (REL-004) and remediation verification audit (REL-005). Owner approved publishing tested changes and ledger together; use Git history for the immutable commit SHA.

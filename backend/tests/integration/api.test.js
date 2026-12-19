@@ -787,3 +787,37 @@ test("owner can cancel a claimed remediation before provider dispatch", async (t
   assert.equal(writes(), 0);
   await other("actions/" + proposal, { decision: "approve" }, 409);
 });
+
+test("AWS API rejects direct keys before invoking a provider and cannot accept user-supplied role external IDs", async (t) => {
+  const { a } = await fixture(t);
+  await a(
+    "links",
+    {
+      kind: "AWS",
+      name: "unsafe",
+      credentials: {
+        region: "ap-south-1",
+        accessKeyId: "synthetic",
+        secretAccessKey: "synthetic",
+      },
+      writable: true,
+    },
+    403,
+  );
+  await a(
+    "links",
+    {
+      kind: "AWS",
+      name: "unsafe",
+      credentials: {
+        mode: "role",
+        region: "ap-south-1",
+        roleArn: "arn:aws:iam::123456789012:role/RelayReader",
+        externalId: "other",
+      },
+    },
+    400,
+  );
+  const state = await a("state");
+  assert.doesNotMatch(JSON.stringify(state), /unsafe|synthetic/);
+});

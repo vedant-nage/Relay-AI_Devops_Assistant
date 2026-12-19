@@ -4,8 +4,12 @@ function validate(kind, c, env) {
     c && typeof c === "object" && !Array.isArray(c),
     "Provide connection details.",
   );
+  ensure(
+    kind !== "AWS",
+    "AWS requires an approved IAM role. Replace this connection.",
+    403,
+  );
   const keys = {
-    AWS: ["region", "accessKeyId", "secretAccessKey", "sessionToken"],
     Docker: ["endpoint", "ca", "cert", "key"],
     Kubernetes: ["endpoint", "namespace", "ca", "token"],
   };
@@ -21,11 +25,6 @@ function validate(kind, c, env) {
       typeof c[k] === "string" && c[k].trim() && c[k].length < 32000,
       "Check the " + k + " field.",
     );
-  if (kind === "AWS") {
-    for (const k of ["region", "accessKeyId", "secretAccessKey"]) required(k);
-    ensure(/^[a-z]{2}-[a-z]+-\d$/.test(c.region), "Check the AWS region.");
-    return;
-  }
   ensure(["Docker", "Kubernetes"].includes(kind), "Unknown provider.");
   required("endpoint");
   let url;

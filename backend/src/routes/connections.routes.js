@@ -23,6 +23,11 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
         ["Docker", "Kubernetes", "AWS"].includes(kind),
       "Choose a provider.",
     );
+    ensure(
+      kind !== "AWS" || credentials?.mode === "role",
+      "AWS requires an approved IAM role.",
+      403,
+    );
     req.secretFilter.addCredentials(credentials);
     const agent = credentials?.mode
       ? require("../providers/delegated").delegated(
@@ -32,6 +37,7 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
           env,
         )
       : adapter(kind, credentials, env);
+    if (kind === "AWS") await agent.verifyTrust();
     await agent.inventory();
     await req.assertSession();
     const key = prior ? prior._id : uuid();
@@ -39,6 +45,7 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
       name: req.scrub(name.trim()),
       kind,
       paired: false,
+      ...(kind === "AWS" ? { awsTrustVerified: true } : {}),
       writable: !credentials.mode && kind !== "AWS" && writable === true,
       secret: db.seal(credentials, req.user.id + key),
     };

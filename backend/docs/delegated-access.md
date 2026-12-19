@@ -1,6 +1,6 @@
 # Read-only connections
 
-Run the API and frontend as described in the root README. Sign in with a real local account. Choose Connections, then Connect. Existing direct connections remain supported. No external accounts are required for the fixture tests.
+Run the API and frontend as described in the root README. Sign in with a real local account. Choose Connections, then Connect. Existing direct Docker and Kubernetes connections remain supported. AWS requires an approved IAM role. No external accounts are required for the fixture tests.
 
 ## Docker
 
@@ -10,15 +10,22 @@ The process runs fixed read-only Docker CLI operations. It sends container IDs, 
 
 ## AWS
 
-For local tests run `npm --prefix backend test`. The STS fixture makes no AWS calls. For live use, give the backend a dedicated AWS workload identity allowed to call sts:AssumeRole only on approved target roles. Configure the target trust policy to allow that principal with a StringEquals condition on sts:ExternalId matching the account ID displayed by Relay. Give the role ec2:DescribeInstances and optionally cloudwatch:GetMetricData or s3:ListAllMyBuckets. CloudWatch usage can incur charges.
+For local tests run `npm --prefix backend test`. Fixtures use mocked STS responses and make no AWS calls. Live CloudWatch reads can incur charges; do not connect a real AWS account during offline testing.
 
-Set RELAY_AWS_ROLES in the backend environment to a JSON object mapping each Relay user ID to its allowed role ARNs. For example, replace both placeholders in the following value.
+### Customer setup
+
+1. Give the Relay backend a dedicated workload identity that can call `sts:AssumeRole` only for explicitly approved customer roles. Do not provide it with account administrator permissions.
+2. Create a dedicated customer role and use the trust template in `deploy/aws/relay-reader-trust.json`. Replace both placeholders with the exact Relay workload role ARN and the Relay-generated account ID shown in Connections. Do not reuse the target role for another tenant.
+3. Attach `deploy/aws/relay-reader-policy.json` to grant only the supported monitoring operations. CloudWatch and S3 listing may be omitted if not needed. The application also supplies a restrictive STS session policy; EC2 and CloudWatch reads are limited to the region selected in Relay. S3 bucket listing is account-wide; no bucket objects or contents are read.
+4. Set `RELAY_AWS_ROLES` in the backend environment to map each Relay user ID to its permitted target role ARNs. Example with placeholders:
 
 ```json
 {"RELAY_USER_UUID":["arn:aws:iam::123456789012:role/RelayReader"]}
 ```
 
-Restart the backend. Enter region and role ARN in Connections. Only that configuration is saved for role mode. STS issues 15-minute credentials on demand. The backend needs its own AWS identity even when using Compose.
+Restart the backend after modifying the allowlist. Enter region and role ARN in Connections; long-lived customer access keys are no longer accepted. Existing access-key connections must be replaced or disconnected, and customers should revoke their old keys in AWS. Existing role connections must also be replaced before use to perform the new trust verification. On creation or replacement Relay rejects roles that accept absent or incorrect external IDs; an ambiguous probe error fails closed. It checks the actual assumed role/session identity and requests temporary 15-minute credentials. No AWS write operations or remediation are provided. The role configuration is encrypted at rest; session credentials remain in memory and are not sent to the browser. An already issued session may remain valid until expiration; revoke permissions/sessions in AWS if immediate remote revocation is needed.
+
+References: [AWS third-party role trust](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html), [STS session policies](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_sts-comparison.html).
 
 ## Kubernetes
 

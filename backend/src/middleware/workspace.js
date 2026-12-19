@@ -59,6 +59,12 @@ function registerWorkspace(
         ? null
         : db.open(link.secret, user.id + link._id);
       filter.addCredentials(credentials);
+      if (!user.demo && link.kind === "AWS")
+        ensure(
+          credentials?.mode === "role" && link.awsTrustVerified === true,
+          "Replace this AWS connection to verify its role trust policy.",
+          403,
+        );
       const agent = user.demo
         ? simulated(link, async (c) => {
             ensure(
