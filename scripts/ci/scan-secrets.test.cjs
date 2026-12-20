@@ -1,0 +1,30 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { inspect } = require("./scan-secrets.cjs");
+const scan = (file, contents = "") => inspect(file, Buffer.from(contents));
+test("detects credential formats while reporting rule names rather than matched values", () => {
+  const token = "ghp_" + "A".repeat(36);
+  assert.deepEqual(scan("backend/test.js", token), ["GitHub token"]);
+  assert.deepEqual(scan("README.md", "AKIA" + "B".repeat(16)), [
+    "AWS access key",
+  ]);
+  assert.deepEqual(scan("config", "VAULT_KEY=" + "f".repeat(64)), [
+    "Relay encryption key",
+  ]);
+});
+test("blocks sensitive files including binary archives but permits safe examples", () => {
+  for (const file of [
+    "backend/.env.production",
+    ".vault-key",
+    "workspace.db-wal",
+    "backups/file",
+    "archive.relay-backup",
+    "server.key",
+  ])
+    assert.ok(scan(file, "\0").includes("Sensitive file path"));
+  assert.deepEqual(scan(".env.example", "# VAULT_KEY="), []);
+});
+test("does not mistake ordinary resource identifiers or PEM marker alone for a secret", () => {
+  assert.deepEqual(scan("test.js", "a".repeat(48)), []);
+  assert.deepEqual(scan("test.js", "-----BEGIN PRIVATE KEY-----"), []);
+});

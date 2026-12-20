@@ -1,0 +1,71 @@
+name: Relay CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Tests, build and security checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      AI_PROVIDER: 'off'
+      INCIDENT_EMAIL_ALERTS: 'false'
+      BACKGROUND_MONITORING: 'false'
+      BACKUP_SCHEDULE_ENABLED: 'false'
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify tracked files and scanner
+        run: |
+          node --test scripts/ci/scan-secrets.test.cjs
+          node scripts/ci/scan-secrets.cjs
+      - name: Install locked dependencies
+        run: |
+          npm --prefix backend ci --no-audit --no-fund
+          npm --prefix frontend ci --no-audit --no-fund
+      - name: Lint where configured
+        run: |
+          npm --prefix backend run lint --if-present
+          npm --prefix frontend run lint --if-present
+          find backend/src backend/scripts backend/connector backend/tests -name '*.js' -type f -print0 | xargs -0 -r -n 1 node --check
+      - name: Backend unit and integration tests
+        run: npm --prefix backend test
+      - name: Frontend production build
+        run: npm --prefix frontend run build
+      - name: Local runtime smoke check
+        run: node backend/scripts/ci-smoke.js
+      - name: Build container image
+        run: docker build --tag relay-ci:local .
+      - name: Isolated container smoke check
+        run: docker run --rm --network none --entrypoint node relay-ci:local scripts/ci-smoke.js
+      - name: Audit locked dependencies
+        # Report all manifests, even if a previous check failed; fail on high
+        # and critical advisories or inability to complete the audit.
+        if: ${{ !cancelled() }}
+        run: |
+          result=0
+          for package in backend frontend lab; do
+            npm --prefix "$package" audit --package-lock-only --audit-level=high --fetch-retries=0 --fetch-timeout=20000 || result=1
+          done
+          exit "$result"

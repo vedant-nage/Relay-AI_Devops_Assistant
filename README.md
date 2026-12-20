@@ -81,3 +81,8 @@ separate backup key and keep off-host copies before enabling production use.
 
 See [API rate limiting](backend/docs/rate-limiting.md) for per-user and
 per-IP request quotas, endpoint policies, and trusted reverse proxy configuration.
+
+## Continuous integration
+
+See [CI validation and safety limits](docs/CI.md) for the automated test,
+security and container-build workflow. Production deployment is not automatic.

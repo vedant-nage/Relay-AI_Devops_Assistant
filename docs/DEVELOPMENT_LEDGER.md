@@ -30,6 +30,7 @@ Planned → In progress → Implemented → Tested → Verified. Deferred items 
 | REL-004 | Evidence-based root cause analysis | Implemented bounded evidence ranking; locally tested; live validation pending |
 | REL-005 | Remediation verification | Implemented bounded readiness and Docker recovery observations; locally tested; live validation pending |
 | REL-006 | Connector failure notifications | Implemented Docker/Kubernetes connection alerts; locally tested; live SMTP validation pending |
+| REL-015 | CI/CD validation foundation | Implemented and locally tested; hosted run and container validation pending |
 | REL-007 | Incident memory and RAG | Planned |
 | REL-008 | Docker and VPS onboarding | Planned |
 
@@ -108,3 +109,11 @@ Feedback summary: developers described manually joining logs by request ID, shor
 - Limitations: evidence ranking is ordinal, not calibrated probability; no dependency graph, historical deployment correlation or full cross-service analysis. Two readiness observations are bounded verification, not a sustained health probe; slow rollouts may remain unconfirmed. Docker matching-read observation depends on timestamped logs and a compatible health check. Connection alerts use bounded background scans, not instant delivery; no AWS connection alerts or notifications when Relay itself is down. SMTP retries cannot guarantee exactly-once inbox delivery. Live infrastructure, browser UI and SMTP tests remain pending.
 - Commit: this ledger entry is included with the implementation; use Git history for its immutable SHA.
 - Next: REL-007 incident memory/RAG, then deployment and error correlation; continue isolated tests, defer paid or live infrastructure until approved.
+
+## 2026-12-20 — CI/CD validation foundation (REL-015)
+- Baseline: GitHub main `3bad9549531d1a8c426478676da6cb5b6e6ca905`; no existing workflow directory in its tree. Added `.github/workflows/relay-ci.yml`, read-only pinned checkout/Node setup, main push/PR triggers and manual dispatch, one Ubuntu runner with 15-minute timeout and per-ref cancellation. No deploys, image publishing, secrets, caches, artifacts, scheduled runs or real AI/SMTP/cloud calls.
+- Checks: clean npm installs, configured lint scripts (none currently), backend JavaScript syntax checks, tests, frontend build, targeted tracked-file secret scanner and three scanner tests, isolated app/image smoke, Docker build, npm audit for backend/frontend/lab with high-severity gate. Image run uses network none; smoke app uses in-memory storage and injected unavailable providers.
+- Locally verified after clean locked backend/frontend installs: 127/127 application tests, 3/3 scanner tests, tracked-file scan, JS syntax checks, frontend build and in-memory dashboard/asset/unauthenticated API smoke passed. npm audit of all three lockfiles reported zero advisories at audit time. Workflow YAML parsed and core configuration validated; Git diff check passed.
+- Limitations: local workspace has no Docker engine or actionlint, so image build/container smoke and hosted GitHub execution remain unverified. Scanner is targeted, not a historical or comprehensive secrets audit; npm audit does not cover image OS vulnerabilities. No branch protection or billing settings changed. Private GitHub Actions usage can incur overage; verify allowance and enforced spending cap before hosted runs. Feature-branch-only publication without PR does not trigger the workflow.
+- Commit: this entry is part of the CI foundation commit; use Git history for its immutable SHA.
+- Next: enable/verify hosted checks within the included allowance, then REL-007 (incident memory/RAG). No production CD until deployment target and approval/rollback requirements are finalized.
