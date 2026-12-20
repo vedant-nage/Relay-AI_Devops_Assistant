@@ -10,7 +10,9 @@ test("distinguishes empty, absent and configured variables without echoing value
     "Missing required environment variable: DATABASE_URL\nPORT is invalid\nAPI_KEY is not set\nDATABASE_URL=private-value",
     ["PORT=private-value", "API_KEY= "],
   );
-  assert.match(report.rootCause, /DATABASE_URL.*absent/);
+  assert.equal(report.rootCause, null);
+  assert.equal(report.assessment.status, "ambiguous");
+  assert.match(report.findings[0].title, /DATABASE_URL.*absent/);
   assert.match(report.findings[1].title, /PORT.*present/);
   assert.match(report.findings[2].title, /API_KEY.*empty/);
   assert.doesNotMatch(JSON.stringify(report), /private-value/);

@@ -27,9 +27,9 @@ Planned → In progress → Implemented → Tested → Verified. Deferred items 
 | REL-002 | Essential security hardening | Implemented and locally tested; live validation pending |
 | REL-003 | Missing request timeouts | Implemented and locally tested; live validation pending |
 | REL-014 | AWS infrastructure security | Implemented and locally tested; live IAM validation pending |
-| REL-004 | Evidence-based root cause analysis | Planned |
-| REL-005 | Remediation verification | Planned |
-| REL-006 | Connector failure notifications | Planned |
+| REL-004 | Evidence-based root cause analysis | Implemented bounded evidence ranking; locally tested; live validation pending |
+| REL-005 | Remediation verification | Implemented bounded readiness and Docker recovery observations; locally tested; live validation pending |
+| REL-006 | Connector failure notifications | Implemented Docker/Kubernetes connection alerts; locally tested; live SMTP validation pending |
 | REL-007 | Incident memory and RAG | Planned |
 | REL-008 | Docker and VPS onboarding | Planned |
 
@@ -98,3 +98,13 @@ Feedback summary: developers described manually joining logs by request ID, shor
 - Verified: backend `AI_PROVIDER=off npm test` 112 passed / 0 failed / 0 skipped; frontend `npm run build` passed. Five new regression cases cover policy restrictions, trust probes, malformed sessions, direct-key API rejection and existing-link migration. No actual AWS calls or paid resources used.
 - Limitations: AWS policy enforcement and provider identity validation are mocked, not live-tested; only commercial AWS partition supported. S3 list is account-wide; live CloudWatch reads may incur charges. Trust checks occur on connection creation/replacement, not continuously. Removing a link stops new Relay access; issued STS sessions may remain valid until expired or revoked in AWS. AWS write/remediation roles remain intentionally deferred. No cloud resources or IAM policies were changed.
 - Next: evidence-based root cause analysis (REL-004) and remediation verification audit (REL-005). Owner approved publishing tested changes and ledger together; use Git history for the immutable commit SHA.
+
+## 2026-12-20 — Core diagnosis, remediation verification and connection alerts
+- Baseline: GitHub main `2b35bf1966074f46cf14631d85a91827a7443c44`. Source and test blobs reconciled with main; earlier unpublished diagnostic ranking changes were reviewed and tested in a separate working copy.
+- REL-004: rank fixed diagnostic observations by source strength (provider state, configuration, structured error codes, log pattern and connector markers); repeated signals are not independent corroboration. Equally supported candidates remain ambiguous, request events and restart-loop symptoms are not causal proof, and present configuration is not proof of a missing variable. Docker inspection includes current memory sample context when available. Expose assessment in log analysis and assistant summaries without raw logs or configuration values.
+- REL-005: after a single approved dispatch, require two positive readiness reads separated by one second and recheck session and connection revision around reads. Docker requires affirmative health and can additionally report a matched successful read timestamped after dispatch, not causation or full application health. Kubernetes checks current deployment generation when reported by the provider. Missing/negative evidence remains unconfirmed; no automatic retry or rollback of writes.
+- REL-006: distinguish monitoring connection events from application incidents. Direct Docker/Kubernetes alerts follow two failed inventory checks and a subsequent successful inventory; paired Docker monitors valid session heartbeat freshness. Durable per-connection revision state, timestamp guards, outbox, retries, recipient isolation and redacted messages reuse existing delivery. Expired or revoked sessions are not considered an outage. Restores remove connection alert state; pending delivery is cancelled as before. Notifications remain opt-in.
+- Verification: `AI_PROVIDER=off npm --prefix backend test` 127 passed, 0 failed, 0 skipped; `npm --prefix frontend run build` passed; `git diff --check` passed. Fifteen additional tests compared with the previous ledger; fixtures, in-memory and local SQLite only, no live cloud, AI, SMTP or production resources.
+- Limitations: evidence ranking is ordinal, not calibrated probability; no dependency graph, historical deployment correlation or full cross-service analysis. Two readiness observations are bounded verification, not a sustained health probe; slow rollouts may remain unconfirmed. Docker matching-read observation depends on timestamped logs and a compatible health check. Connection alerts use bounded background scans, not instant delivery; no AWS connection alerts or notifications when Relay itself is down. SMTP retries cannot guarantee exactly-once inbox delivery. Live infrastructure, browser UI and SMTP tests remain pending.
+- Commit: this ledger entry is included with the implementation; use Git history for its immutable SHA.
+- Next: REL-007 incident memory/RAG, then deployment and error correlation; continue isolated tests, defer paid or live infrastructure until approved.

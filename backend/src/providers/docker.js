@@ -117,7 +117,7 @@ function docker(c) {
         ],
         signal:
           "Exit " + x.State.ExitCode + " · " + x.RestartCount + " restarts",
-        ...analyzeContainer(x, log),
+        ...analyzeContainer(x, log, stats),
       };
     },
     change: (r) =>

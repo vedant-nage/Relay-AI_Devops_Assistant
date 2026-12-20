@@ -41,12 +41,14 @@ export default function LogAnalysis({ api, link, container }) {
                 ? (data.findings?.find((f) => f.title === data.rootCause)
                     ?.category === "request"
                     ? "Request event · "
-                    : "Likely cause · ") + data.rootCause
+                    : "Leading hypothesis · ") + data.rootCause
                 : data.status === "recovered"
                   ? "Successful retry observed"
-                  : data.status === "active"
-                    ? "Service issue · no specific cause identified"
-                    : "No recognized active signal · health not verified"}
+                  : data.assessment?.status === "ambiguous"
+                    ? "Multiple possible causes · no single cause verified"
+                    : data.status === "active"
+                      ? "Service issue · no specific cause identified"
+                      : "No recognized active signal · health not verified"}
           </p>
           {data.signals
             .filter((s) => s !== data.rootCause)
@@ -67,6 +69,36 @@ export default function LogAnalysis({ api, link, container }) {
                 .join(" · ")}
             </small>
           )}
+          {data.findings
+            ?.filter((f) => f.observations?.length)
+            .map((f) => (
+              <small key={f.title} style={{ display: "block" }}>
+                {f.title}:{" "}
+                {f.observations
+                  .map(
+                    (o) =>
+                      (({
+                        "provider-state": "Provider state",
+                        "configuration-check": "Configuration check",
+                        "error-code": "Structured error code",
+                        "http-status": "HTTP status",
+                        "log-pattern": "Log pattern",
+                        "connector-marker": "Connector signal",
+                      })[o.source] || "Observation") +
+                      (o.source === "connector-marker"
+                        ? ""
+                        : " (" + o.count + ")"),
+                  )
+                  .join(" · ")}
+              </small>
+            ))}
+          {data.assessment?.candidates?.map((candidate) => (
+            <small key={candidate.title} style={{ display: "block" }}>
+              {candidate.title} · {candidate.strength.replaceAll("-", " ")}.{" "}
+              {candidate.caveat}
+            </small>
+          ))}
+          {data.assessment && <small>{data.assessment.limitation}</small>}
           {data.recoveries?.map((s) => (
             <p key={s}>Recovered signal · {s} (later successful read)</p>
           ))}

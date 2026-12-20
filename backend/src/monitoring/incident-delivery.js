@@ -93,20 +93,32 @@ function createIncidentDelivery({
       return;
     }
     const incident = claimed.event === "incident";
+    const connector = ["connector-offline", "connector-online"].includes(
+      claimed.event,
+    );
+    const offline = claimed.event === "connector-offline";
     let accepted = false;
     try {
       await mail.send({
         to: account.user.name,
-        subject: incident
-          ? "Relay incident detected"
-          : "Relay recovery observed",
+        subject: connector
+          ? offline
+            ? "Relay connection unavailable"
+            : "Relay connection restored"
+          : incident
+            ? "Relay incident detected"
+            : "Relay recovery observed",
         text: [
           claimed.kind + " · Reference: " + claimed.reference,
-          incident
-            ? "Relay observed a new incident."
-            : "Relay observed positive recovery evidence for the previously tracked incident.",
+          connector
+            ? "Connection status only; application health is not established."
+            : incident
+              ? "Relay observed a new incident."
+              : "Relay observed positive recovery evidence for the previously tracked incident.",
           ...claimed.reasons,
-          "Open Relay and match the alert reference in the resource list. This is not proof of complete application health.",
+          connector
+            ? "Open Relay Connections to investigate monitoring access."
+            : "Open Relay and match the alert reference in the resource list. This is not proof of complete application health.",
         ].join("\n"),
         messageId: "<" + claimed._id + "@relay.notification>",
       });

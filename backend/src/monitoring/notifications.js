@@ -199,6 +199,60 @@ function createIncidentNotifications({
       }
     }
   }
+  // Separate connection lifecycle from application incident state. A missed
+  // heartbeat or failed inventory is never evidence of application failure.
+  async function connection(owner, key, link, status, at) {
+    if (
+      !enabled ||
+      !key ||
+      link.owner !== owner ||
+      !["Docker", "Kubernetes"].includes(link.kind) ||
+      !["online", "offline"].includes(status)
+    )
+      return;
+    const space = db.scope(owner);
+    if (!(await eligible(owner, key))) return;
+    const id = hash(
+      JSON.stringify(["connection-incident", owner, link._id, link.rev]),
+    );
+    for (let i = 0; i < 5; i++) {
+      if ((await space.get("link", link._id))?.rev !== link.rev) return;
+      const old = await space.get("incident-state", id);
+      if (old && old.checkedAt >= at) return;
+      const offline = status === "offline";
+      const changed = offline !== Boolean(old?.offline);
+      const outbox = [...(old?.outbox || [])];
+      if (changed)
+        outbox.push({
+          id: randomUUID(),
+          createdAt: now(),
+          accountKey: key,
+          linkId: link._id,
+          linkRev: link.rev,
+          kind: link.kind + " connection",
+          reference: hash(JSON.stringify([link._id, link.rev])).slice(0, 16),
+          event: offline ? "connector-offline" : "connector-online",
+          reasons: [
+            offline
+              ? "Monitoring access is unavailable."
+              : "Monitoring access has resumed.",
+          ],
+        });
+      const next = { connectionEvent: true, offline, checkedAt: at, outbox };
+      if (old) {
+        if (!(await space.update(old, next))) continue;
+      } else {
+        try {
+          await space.add("incident-state", next, id);
+        } catch (e) {
+          if (!(await space.get("incident-state", id))) throw e;
+          continue;
+        }
+      }
+      if (changed) delivery.kick();
+      return;
+    }
+  }
   // Notifications must never make monitoring or connector submissions fail.
   async function safeObserve(...args) {
     try {
@@ -212,6 +266,13 @@ function createIncidentNotifications({
     flush: delivery.tick,
     close: delivery.close,
     observe: safeObserve,
+    async connection(...args) {
+      try {
+        await connection(...args);
+      } catch {
+        /* monitoring continues */
+      }
+    },
     async inventory(user, link, rows, at) {
       if (user.demo || link.paired) return;
       await safeObserve(

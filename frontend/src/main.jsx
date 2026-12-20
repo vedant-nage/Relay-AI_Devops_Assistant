@@ -1676,9 +1676,12 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                         <Bell />
                         <div>
                           <strong>
-                            {n.event === "incident"
-                              ? "Incident detected"
-                              : "Recovery observed"}{" "}
+                            {{
+                              incident: "Incident detected",
+                              recovery: "Recovery observed",
+                              "connector-offline": "Connection unavailable",
+                              "connector-online": "Connection restored",
+                            }[n.event] || "Notification"}{" "}
                             · {n.kind}
                           </strong>
                           <p>

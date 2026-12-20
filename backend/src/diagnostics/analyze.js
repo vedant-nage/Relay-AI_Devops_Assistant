@@ -118,8 +118,13 @@ function parseRecord(line) {
         ? method + " " + url.split("?")[0]
         : null;
     const parts = [];
-    if (typeof code === "string" && /^(?:[A-Z0-9_]{1,40})$/.test(code))
-      parts.push(/^[0-9A-Z]{5}$/.test(code) ? "SQLSTATE " + code : code);
+    const codeText =
+      typeof code === "string" && /^(?:[A-Z0-9_]{1,40})$/.test(code)
+        ? /^[0-9A-Z]{5}$/.test(code)
+          ? "SQLSTATE " + code
+          : code
+        : null;
+    if (codeText) parts.push(codeText);
     if (Number.isInteger(status) && status >= 400 && status <= 599)
       parts.push("HTTP " + status);
     // Pino's error fields/messages are inspected locally, never forwarded.
@@ -127,7 +132,12 @@ function parseRecord(line) {
       for (const value of [r.err?.message, r.error?.message, r.msg])
         if (typeof value === "string") parts.push(value.slice(0, 2048));
     }
-    return { text: parts.join("\n"), route, status };
+    return {
+      text: parts.join("\n"),
+      route,
+      status,
+      code: codeText,
+    };
   } catch {
     // A malformed structured record must not make embedded secrets searchable.
     return { text: "" };
@@ -158,37 +168,198 @@ function category(title) {
     return "infrastructure";
   return "application";
 }
-function makeReport(findings, originalChars) {
-  findings = findings.map((f) => ({ ...f, category: category(f.title) }));
-  const rootCause =
-    findings.find(
-      (f) => f.title !== "Container restart loop" && f.category !== "request",
-    )?.title ||
-    findings.find((f) => f.category === "request")?.title ||
-    null;
-  const evidence = findings.length
-    ? findings
-        .map(
-          (f) =>
-            f.title +
-            (f.title === "Memory pressure"
-              ? " (OOMKilled or memory-limit signal)"
-              : ""),
-        )
-        .join("\n")
-        .slice(0, 2400)
-    : "No recognized diagnostic signals. Raw logs withheld.";
-  return { rootCause, findings, evidence, evidenceVersion: 1, originalChars };
+// Evidence strength is ordinal, not a probability or a root-cause guarantee.
+const sources = {
+  "provider-state": { rank: 4, label: "Provider state" },
+  "configuration-check": { rank: 3, label: "Container configuration check" },
+  "error-code": { rank: 2, label: "Structured error code" },
+  "http-status": { rank: 1, label: "HTTP response status" },
+  "log-pattern": { rank: 1, label: "Recognized log pattern" },
+  "connector-marker": { rank: 1, label: "Connector-reported signal" },
+};
+function observeRecord(record, entries, sourceOverride) {
+  const matches = rules
+    .filter(([re]) => re.test(record.text))
+    .map(([re, title, next]) => ({
+      title,
+      next,
+      observations: [
+        {
+          source:
+            sourceOverride ||
+            (record.code && re.test(record.code)
+              ? "error-code"
+              : Number.isInteger(record.status) &&
+                  re.test("HTTP " + record.status)
+                ? "http-status"
+                : "log-pattern"),
+          count: 1,
+        },
+      ],
+    }));
+  return [
+    ...environmentFindings(record.text, entries).map((f) => ({
+      ...f,
+      observations: [
+        {
+          source:
+            sourceOverride ||
+            (entries != null && !f.title.endsWith("— present")
+              ? "configuration-check"
+              : "log-pattern"),
+          count: 1,
+        },
+      ],
+    })),
+    ...matches.filter(
+      (f) =>
+        f.title !== "Connection refused" ||
+        !matches.some((x) => x.title === "Redis connection refused"),
+    ),
+  ];
 }
-function diagnose(text, entries) {
-  const source = text
-    .split(/\r?\n/)
-    .map((line) => parseRecord(line).text)
-    .join("\n");
-  const findings = rules
-    .filter(([re]) => re.test(source))
-    .map(([, title, next]) => ({ title, next }));
-  findings.unshift(...environmentFindings(source, entries));
+function mergeFindings(findings) {
+  const result = new Map();
+  for (const f of findings) {
+    const prev = result.get(f.title);
+    if (
+      !prev &&
+      f.title.startsWith("Environment variable ") &&
+      [...result.keys()].filter((t) => t.startsWith("Environment variable "))
+        .length >= 8
+    )
+      continue;
+    const observations = new Map(
+      (prev?.observations || []).map((o) => [o.source, o.count]),
+    );
+    for (const o of f.observations || [{ source: "log-pattern", count: 1 }]) {
+      if (!Object.hasOwn(sources, o.source)) continue;
+      const prior = observations.get(o.source) || 0;
+      observations.set(
+        o.source,
+        Math.min(
+          10000,
+          prior + (Number.isSafeInteger(o.count) && o.count > 0 ? o.count : 1),
+        ),
+      );
+    }
+    result.set(f.title, {
+      title: f.title,
+      next: f.next,
+      category: category(f.title),
+      observations: [...observations].map(([source, count]) => ({
+        source,
+        count,
+      })),
+    });
+  }
+  return [...result.values()];
+}
+function makeReport(findings, originalChars, { available = true } = {}) {
+  findings = mergeFindings(findings);
+  const rank = (f) =>
+    Math.max(0, ...f.observations.map((o) => sources[o.source].rank));
+  // Repeated copies of a pattern increase its count, not its evidentiary strength.
+  // A restart loop is a symptom; a request status alone is not an outage.
+  const candidates = findings
+    .filter(
+      (f) =>
+        f.category !== "request" &&
+        f.title !== "Container restart loop" &&
+        !f.title.endsWith("— present"),
+    )
+    .sort((a, b) => rank(b) - rank(a));
+  const top = candidates.filter((f) => rank(f) === rank(candidates[0]));
+  const requestOnly =
+    findings.length > 0 && findings.every((f) => f.category === "request");
+  const assessment = {
+    status:
+      top.length > 1
+        ? "ambiguous"
+        : top.length === 1
+          ? "hypothesis"
+          : requestOnly
+            ? "request-only"
+            : "insufficient",
+    candidates: candidates.map((f) => ({
+      title: f.title,
+      supporting: f.observations.map(({ source, count }) => ({
+        source,
+        count,
+      })),
+      caveat: f.title.endsWith("— present")
+        ? "Configuration contains this variable; missing configuration is not established."
+        : "The observed signal does not establish causation.",
+      strength:
+        rank(f) >= 3
+          ? "direct-observation"
+          : rank(f) === 2
+            ? "structured-signal"
+            : "pattern-only",
+    })),
+    logsAvailable: available,
+    limitation:
+      "Observations support investigation; they do not establish causation or complete service health.",
+  };
+  const rootCause =
+    top.length === 1 ? top[0].title : requestOnly ? findings[0].title : null;
+  const evidence = [
+    top.length > 1
+      ? "Multiple equally supported hypotheses; no single cause identified."
+      : top.length === 1
+        ? "Leading hypothesis: " + rootCause
+        : requestOnly
+          ? "Request events only; outage not established."
+          : "No specific cause identified.",
+    ...findings.map(
+      (f) =>
+        f.title +
+        (f.title === "Memory pressure"
+          ? " (OOMKilled or memory-limit signal)"
+          : "") +
+        " — " +
+        f.observations
+          .map(
+            (o) =>
+              sources[o.source].label +
+              (o.source === "connector-marker" ? "" : " (" + o.count + ")"),
+          )
+          .join(", "),
+    ),
+    !available ? "Logs unavailable; evidence is incomplete." : "",
+    assessment.limitation,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 2400);
+  return {
+    rootCause,
+    findings,
+    assessment,
+    evidence,
+    evidenceVersion: 1,
+    originalChars,
+  };
+}
+function diagnose(text, entries, { source } = {}) {
+  const findings = mergeFindings(
+    text
+      .split(/\r?\n/)
+      .flatMap((line) => observeRecord(parseRecord(line), entries, source)),
+  );
+  // Preserve stable public vocabulary order; ranking is separate.
+  const order = new Map(rules.map(([, title], i) => [title, i]));
+  findings.sort(
+    (a, b) => (order.get(a.title) ?? -1) - (order.get(b.title) ?? -1),
+  );
   return makeReport(findings, text.length);
 }
-module.exports = { diagnose, redact, parseRecord, makeReport, category };
+module.exports = {
+  diagnose,
+  redact,
+  parseRecord,
+  makeReport,
+  category,
+  observeRecord,
+  mergeFindings,
+};

@@ -1,5 +1,5 @@
 const { kubePoint } = require("../monitoring/metrics");
-const { diagnose } = require("../diagnostics/analyze");
+const { diagnose, makeReport } = require("../diagnostics/analyze");
 const { call } = require("./http-transport");
 const { ensure } = require("../utils/ensure");
 const enc = encodeURIComponent;
@@ -103,6 +103,10 @@ function kubernetes(c) {
             detail: ready + "/" + desired + " ready",
             desired,
             ready,
+            generationCurrent:
+              Number.isInteger(p.metadata.generation) &&
+              Number.isInteger(p.status.observedGeneration) &&
+              p.status.observedGeneration >= p.metadata.generation,
             issue: ready !== desired,
           };
         }),
@@ -174,8 +178,17 @@ function kubernetes(c) {
               : "Read current container logs",
         ],
         signal: r.state + " · " + r.detail,
-        ...diagnose(
-          [r.state, prev?.reason, ...warnings, log].filter(Boolean).join("\n"),
+        ...makeReport(
+          [
+            ...diagnose(
+              [r.state, prev?.reason].filter(Boolean).join("\n"),
+              undefined,
+              { source: "provider-state" },
+            ).findings,
+            ...diagnose([...warnings, log].filter(Boolean).join("\n")).findings,
+          ],
+          (log || "").length,
+          { available: log !== null },
         ),
       };
     },

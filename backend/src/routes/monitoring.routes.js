@@ -29,9 +29,11 @@ function registerMonitoringRoutes(app, notifications) {
       demo: !!req.user.demo,
       rootCause: report.rootCause,
       signals: report.findings.map((f) => f.title),
-      findings: report.findings.map(({ title, category }) => ({
+      assessment: report.assessment,
+      findings: report.findings.map(({ title, category, observations }) => ({
         title,
         category: category || "application",
+        observations,
       })),
       recoveries: report.recoveries || [],
       status:

@@ -21,7 +21,7 @@ No new provider, dependency, LLM or external queue is required.
   fetch raw logs; use the paired collector for continuous log observations.
 - AWS inventory currently has no failure/readiness evidence; alerts for AWS,
   unreachable infrastructure, and missing data are **not** inferred. Connection
-  status is tracked separately in the dashboard; no connection-loss email is sent.
+  status is tracked separately from application incidents. Direct Docker and Kubernetes connections and valid paired Docker sessions can generate separate connection-status email alerts.
 - No alert emails go to demo or unverified accounts. Delivery uses the
   verified address of the connection owner, not a user-supplied recipient.
 
@@ -100,3 +100,10 @@ uses heartbeat freshness instead; missing heartbeats never imply application
 recovery. No LLM or AWS calls are made by the background worker. Monitoring
 requires Relay and the relevant collector to remain running; large installations
 may exceed the requested interval. Run one backend instance.
+
+
+## Connection outage and restoration emails
+
+When incident email alerts and background monitoring are enabled, two consecutive direct Docker/Kubernetes inventory failures trigger a connection-unavailable email. A later successful inventory triggers a connection-restored email. A paired Docker session with a valid unexpired token is offline after 60 seconds without a heartbeat; the bounded background scan checks this and observes resumed heartbeats. Scan capacity and retry intervals affect delivery latency. Expired or revoked tokens do not generate an outage alert. No AWS checks are added.
+
+Connection transitions are stored independently of application incidents and use the durable email queue. Messages contain opaque references and fixed text, not raw provider errors. Connection restored does not mean any monitored application recovered. A restored database discards connection transition state; re-pair and review connections before enabling alerts. No alerts can be sent while Relay itself is stopped.

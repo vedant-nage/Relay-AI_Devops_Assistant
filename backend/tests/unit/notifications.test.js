@@ -491,12 +491,173 @@ test("background polling decrypts only the current tenant's credentials for shar
     assert.deepEqual(seen.sort(), owners);
     assert.deepEqual(mail.sent.map((m) => m.to).sort(), emails);
     for (const owner of owners) {
-      assert.equal((await db.scope(owner).all("incident-state")).length, 1);
+      assert.equal(
+        (await db.scope(owner).all("incident-state")).filter(
+          (x) => !x.connectionEvent,
+        ).length,
+        1,
+      );
       assert.equal((await db.scope(owner).all("incident-email")).length, 1);
     }
   } finally {
     await poller.close();
     await notifications.close();
+    await db.close();
+  }
+});
+
+test("connection alerts are separate, durable, deduplicated and never infer app recovery", async () => {
+  const db = await database({ MEMORY: "true" }),
+    mail = makeMail();
+  const link = await account(db);
+  const service = createIncidentNotifications({
+    db,
+    mail,
+    env,
+    autoDelivery: false,
+  });
+  try {
+    const send = (status, at) =>
+      service.connection(owner, accountId(name), link, status, at);
+    await send("online", 1);
+    await send("offline", 0);
+    await Promise.all([send("offline", 2), send("offline", 3)]);
+    await send("online", 1); // stale
+    await service.flush();
+    assert.equal(mail.sent.length, 1);
+    assert.match(mail.sent[0].subject, /connection unavailable/);
+    await send("online", 4);
+    await send("online", 5);
+    await service.flush();
+    assert.equal(mail.sent.length, 2);
+    assert.match(mail.sent[1].subject, /connection restored/);
+    assert.match(mail.sent[1].text, /application health is not established/);
+    assert.deepEqual(
+      (await db.scope(owner).all("incident-email")).map((x) => x.event).sort(),
+      ["connector-offline", "connector-online"],
+    );
+    await service.connection("other", accountId(name), link, "offline", 6);
+    await service.flush();
+    assert.equal(mail.sent.length, 2);
+  } finally {
+    await service.close();
+    await db.close();
+  }
+});
+
+test("paired heartbeat loss and restoration are observed without making provider requests", async () => {
+  const db = await database({ MEMORY: "true" }),
+    mail = makeMail();
+  await account(db);
+  const root = db.scope("auth"),
+    space = db.scope(owner);
+  await space.remove("link", "test-link");
+  let now = 1000000;
+  const link = await space.add(
+    "link",
+    { kind: "Docker", paired: true, connectorDigest: "digest" },
+    "paired",
+  );
+  const session = await root.add(
+    "connector-session",
+    {
+      tenant: owner,
+      accountKey: accountId(name),
+      linkId: link._id,
+      linkRev: link.rev,
+      authVersion: null,
+      until: now + 1000000,
+      at: now - 61000,
+    },
+    "digest",
+  );
+  const service = createIncidentNotifications({
+    db,
+    mail,
+    env,
+    autoDelivery: false,
+    now: () => now,
+  });
+  const poller = createIncidentPoller({
+    db,
+    env,
+    notifications: service,
+    auto: false,
+    now: () => now,
+    adapter: () => {
+      throw Error("unexpected provider");
+    },
+  });
+  try {
+    await poller.tick();
+    await service.flush();
+    assert.equal(mail.sent.length, 1);
+    now += 1000;
+    await root.update(session, { at: now });
+    await poller.tick();
+    await service.flush();
+    assert.equal(mail.sent.length, 2);
+    assert.match(mail.sent[1].subject, /connection restored/);
+  } finally {
+    await poller.close();
+    await service.close();
+    await db.close();
+  }
+});
+
+test("direct connection alert waits for two failures and clears on positive inventory only", async () => {
+  const db = await database({ MEMORY: "true" }),
+    mail = makeMail();
+  const link = await account(db);
+  let now = Date.now(),
+    failing = true;
+  const service = createIncidentNotifications({
+    db,
+    mail,
+    env,
+    autoDelivery: false,
+    now: () => now,
+  });
+  const poller = createIncidentPoller({
+    db,
+    env,
+    notifications: service,
+    auto: false,
+    now: () => now,
+    adapter: () => ({
+      inventory: async () => {
+        if (failing) throw Error("private credential");
+        return [];
+      },
+    }),
+  });
+  try {
+    await poller.tick();
+    await service.flush();
+    assert.equal(mail.sent.length, 0);
+    now += 60001;
+    await poller.tick();
+    await service.flush();
+    assert.equal(mail.sent.length, 1);
+    assert.match(mail.sent[0].subject, /connection unavailable/);
+    failing = false;
+    now += 120001;
+    await poller.tick();
+    await service.flush();
+    assert.equal(mail.sent.length, 2);
+    assert.match(mail.sent[1].subject, /connection restored/);
+    assert.doesNotMatch(JSON.stringify(mail.sent), /private credential/);
+    const state = (await db.scope(owner).all("incident-state")).find(
+      (x) => x.connectionEvent,
+    );
+    assert.equal(state.offline, false);
+    assert.equal(
+      require("../../src/storage/backup").sanitizeRestoredDocument(state),
+      null,
+    );
+  } finally {
+    await poller.close();
+    await service.close();
     await db.close();
   }
 });

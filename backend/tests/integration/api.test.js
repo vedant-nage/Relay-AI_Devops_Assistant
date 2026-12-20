@@ -21,6 +21,7 @@ async function fixture(t, modelFetch, envOverrides = {}) {
           name: "api",
           state,
           issue: state !== "running",
+          health: state === "running" ? "healthy" : "failed",
           detail: "test",
         },
       ];

@@ -2,7 +2,7 @@ const { hours } = require("../config/session");
 const { randomBytes } = require("node:crypto");
 const { hash, uuid } = require("../storage/store");
 const { ensure } = require("../utils/ensure");
-const { diagnose } = require("../diagnostics/analyze");
+const { diagnose, makeReport } = require("../diagnostics/analyze");
 const { recoverable } = require("../diagnostics/window");
 const { decodeMarkers } = require("../diagnostics/markers");
 const { accountId, version } = require("../auth/password");
@@ -33,7 +33,15 @@ function normalize(rows) {
       point[k] = Number.isFinite(r.point?.[k]) ? r.point[k] : null;
     // Legacy snapshots continue to work, but only a new collector may claim
     // observed recovery. Re-diagnose allowlisted markers; never echo raw values.
-    const report = diagnose(decodeMarkers(r.signals));
+    const report = diagnose(decodeMarkers(r.signals), undefined, {
+      source: "connector-marker",
+    });
+    Object.assign(
+      report,
+      makeReport(report.findings, report.originalChars, {
+        available: r.logsAvailable === true,
+      }),
+    );
     const unhealthy = r.state !== "running" || r.issue === true;
     const recoveries =
       !unhealthy && r.logsAvailable === true

@@ -133,10 +133,12 @@ async function investigate({ message, agent, link, last, propose, original }) {
               ? (findings.find((f) => f.title === result.rootCause)
                   ?.category === "request"
                   ? "Observed request event: "
-                  : "Likely cause: ") +
+                  : "Leading hypothesis (not confirmed): ") +
                 result.rootCause +
                 ". "
-              : "") +
+              : result.assessment?.status === "ambiguous"
+                ? "Multiple possible causes; evidence does not identify a single cause. "
+                : "") +
             findings
               .map(
                 (f) =>
@@ -146,6 +148,9 @@ async function investigate({ message, agent, link, last, propose, original }) {
           : result.status === "unknown"
             ? "Logs unavailable; recovery is not verified."
             : "No known error pattern matched the available evidence.") +
+        (result.assessment?.logsAvailable === false && findings.length
+          ? " Logs unavailable; evidence is incomplete."
+          : "") +
         (result.recoveries?.length
           ? " Later successful reads of the affected endpoint observed: " +
             result.recoveries.join(", ") +

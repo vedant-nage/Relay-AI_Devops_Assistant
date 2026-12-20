@@ -28,3 +28,10 @@ correlation. Kubernetes and AWS do not yet have equivalent recovery tracking.
 
 Run `npm --prefix backend test` for parser, connector and API regression
 coverage, including false recovery and secret canaries.
+
+
+## Evidence ranking and reviewed remediation
+
+The diagnostic engine orders candidate causes using directly observed provider state, configuration checks, structured error codes and weaker log patterns/connector markers. Repeated copies of one pattern increase observation count without creating stronger evidence. Equally supported candidates remain ambiguous; the presence of a configuration variable contradicts the claim it is absent, and a restart loop is a symptom. A direct Docker investigation can qualify memory pressure with the current memory sample, which cannot exclude a previous peak. These observations are not calibrated probabilities or proof of cause.
+
+Following an approved restart or scale, Relay performs two readiness observations one second apart, with session and connection revision rechecks. A Docker container needs affirmative provider health, not merely running state. Deployment ready/desired counts must match the proposal, and stale observed generation cannot verify a rollout. A direct Docker log report can separately identify a matching successful read timestamped after dispatch. Silent logs, unavailable data and unrelated successes do not prove application recovery. Verification is intentionally bounded; a slow rollout can be unconfirmed and no write is automatically repeated or rolled back. Deployment timelines, dependency topology, synthetic probes and live end-to-end verification remain separate future work.

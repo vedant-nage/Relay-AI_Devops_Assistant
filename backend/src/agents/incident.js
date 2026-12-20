@@ -37,6 +37,16 @@ async function prepareIncident(agent) {
         Array.isArray(report.recoveries) ? report.recoveries : [],
       );
       const status = statuses.has(report.status) ? report.status : "unknown";
+      const leading =
+        report.assessment?.status === "hypothesis"
+          ? labels([report.rootCause])
+          : [];
+      const assessment =
+        report.assessment?.status === "ambiguous"
+          ? "\nMultiple possible causes; no single cause identified."
+          : leading.length
+            ? "\nLeading hypothesis: " + leading.join("; ")
+            : "";
       summaries.push(
         prefix +
           " · " +
@@ -45,6 +55,7 @@ async function prepareIncident(agent) {
           (signals.length
             ? "Observed: " + signals.join("; ")
             : "No recognized signal.") +
+          assessment +
           (recoveries.length
             ? "\nLater successful read: " + recoveries.join("; ")
             : ""),

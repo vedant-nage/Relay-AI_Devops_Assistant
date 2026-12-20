@@ -68,9 +68,40 @@ function createIncidentPoller({
         continue;
       }
       linkCursor = link._id;
-      if (link.paired || !["Docker", "Kubernetes"].includes(link.kind))
-        continue;
+      if (!["Docker", "Kubernetes"].includes(link.kind)) continue;
       const space = db.scope(owner);
+      if (link.paired) {
+        if (!link.connectorDigest) continue;
+        // Observe only valid active sessions; revoked/expired sessions require
+        // deliberate re-pairing rather than a misleading outage notification.
+        const session = await root.get(
+          "connector-session",
+          link.connectorDigest,
+        );
+        const current = await root.get("account", account._id);
+        const at = now();
+        if (
+          session &&
+          current?.user?.id === owner &&
+          session.tenant === owner &&
+          session.accountKey === account._id &&
+          session.linkId === link._id &&
+          session.linkRev === link.rev &&
+          session.authVersion ===
+            require("../auth/password").version(current) &&
+          session.until > at &&
+          Number.isFinite(session.at)
+        ) {
+          await notifications.connection?.(
+            owner,
+            account._id,
+            link,
+            at - session.at >= 60000 ? "offline" : "online",
+            at,
+          );
+        }
+        continue;
+      }
       const health = await readHealth(space, link);
       if (health?.nextCheckAt > now()) continue;
       calls++;
@@ -108,12 +139,31 @@ function createIncidentPoller({
             rows.some((r) => r.issue),
           );
         if (!stopped)
+          await notifications.connection?.(
+            owner,
+            account._id,
+            link,
+            "online",
+            at,
+          );
+        if (!stopped)
           await notifications
             .inventory(current.user, link, rows, at)
             .catch(() => {});
       } catch {
         // Provider failure is not evidence of an application incident.
-        if (!stopped) await recordHealth(space, link, false, at, interval);
+        if (!stopped) {
+          await recordHealth(space, link, false, at, interval);
+          const state = await readHealth(space, link);
+          if (state?.status === "offline")
+            await notifications.connection?.(
+              owner,
+              account._id,
+              link,
+              "offline",
+              state.checkedAt,
+            );
+        }
       }
     }
     const cursor = {
