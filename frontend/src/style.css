@@ -1145,3 +1145,46 @@ td.resourceDetail {
     font-size: 13px;
   }
 }
+
+.incident-workspace {
+  display: grid;
+  gap: 18px;
+}
+.incident-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+.incident-panel {
+  border: 1px solid currentColor;
+  border-color: rgba(127, 127, 127, 0.25);
+  padding: 18px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.incident-panel h2 {
+  margin-top: 0;
+}
+.incident-panel form,
+.incident-panel label {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.incident-panel input {
+  width: 100%;
+  min-width: 0;
+}
+.incident-events {
+  display: grid;
+  gap: 10px;
+}
+.incident-events article {
+  padding: 12px;
+  border-left: 3px solid #8494af;
+  background: rgba(127, 127, 127, 0.07);
+  overflow-wrap: anywhere;
+}
+.incident-events article div {
+  margin-top: 5px;
+}

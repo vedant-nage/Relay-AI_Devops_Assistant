@@ -256,6 +256,18 @@ function createIncidentNotifications({
   // Notifications must never make monitoring or connector submissions fail.
   async function safeObserve(...args) {
     try {
+      const [owner, , link, observations, at = Date.now()] = args;
+      await require("../incidents/history").observeHistory(
+        db,
+        owner,
+        link,
+        observations,
+        at,
+      );
+    } catch {
+      /* History must not break monitoring. */
+    }
+    try {
       await observe(...args);
     } catch {
       /* no raw provider or SMTP errors */
@@ -267,6 +279,18 @@ function createIncidentNotifications({
     close: delivery.close,
     observe: safeObserve,
     async connection(...args) {
+      try {
+        const [owner, , link, status, at] = args;
+        await require("../incidents/history").observeConnection(
+          db,
+          owner,
+          link,
+          status,
+          at,
+        );
+      } catch {
+        /* History must not break monitoring. */
+      }
       try {
         await connection(...args);
       } catch {

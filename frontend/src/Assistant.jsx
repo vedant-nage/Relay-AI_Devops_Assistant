@@ -85,11 +85,16 @@ export default function Assistant({
     setReview(null);
     setMode("local");
   }
-  function send(question, assist = false, contextId) {
+  function send(
+    question,
+    assist = false,
+    contextId,
+    includeIncidentMemory = false,
+  ) {
     type("");
     setReview(null);
     setMode("local");
-    ask(link, question, assist, contextId, thread);
+    ask(link, question, assist, contextId, thread, includeIncidentMemory);
   }
   function submit(e) {
     e.preventDefault();
@@ -349,6 +354,22 @@ export default function Assistant({
                 </button>
               </>
             )}
+            {review.mode === "answer" && !demo && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!review.includeIncidentMemory}
+                  onChange={(e) =>
+                    setReview({
+                      ...review,
+                      includeIncidentMemory: e.target.checked,
+                    })
+                  }
+                />{" "}
+                Include up to five historical incident observations (fixed
+                labels and timestamps sent to selected model)
+              </label>
+            )}
             <div className="row">
               <button
                 className="primary"
@@ -358,6 +379,7 @@ export default function Assistant({
                     review.question,
                     review.mode === "answer" ? "answer" : true,
                     review.context?._id,
+                    !!review.includeIncidentMemory,
                   )
                 }
               >

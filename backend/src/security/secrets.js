@@ -42,6 +42,7 @@ function createSecretFilter(env = {}) {
     "VAULT_KEY",
     "BACKUP_KEY",
     "GROQ_API_KEY",
+    "QDRANT_API_KEY",
     "INVITE_CODE",
     "MONGO_URL",
     "SMTP_PASSWORD",

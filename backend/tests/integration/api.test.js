@@ -5,7 +5,7 @@ const { createAI } = require("../../src/services/model");
 const { connect } = require("../../src/providers");
 const { database } = require("../../src/storage/store");
 const { diagnose } = require("../../src/diagnostics/analyze");
-async function fixture(t, modelFetch, envOverrides = {}) {
+async function fixture(t, modelFetch, envOverrides = {}, integrations = {}) {
   let state = "restarting",
     writes = 0,
     inventoryHook;
@@ -53,6 +53,8 @@ async function fixture(t, modelFetch, envOverrides = {}) {
     },
     adapter,
     modelFetch,
+    undefined,
+    integrations,
   );
   const srv = app.listen(0, "127.0.0.1");
   await new Promise((r) => srv.once("listening", r));
@@ -821,4 +823,115 @@ test("AWS API rejects direct keys before invoking a provider and cannot accept u
   );
   const state = await a("state");
   assert.doesNotMatch(JSON.stringify(state), /unsafe|synthetic/);
+});
+
+test("incident APIs isolate tenants and roles; GitHub sync and probe use fixtures without external AI", async (t) => {
+  const calls = [];
+  const now = new Date(Date.now() - 5000).toISOString();
+  const { a, b, id, client } = await fixture(
+    t,
+    undefined,
+    {
+      AI_PROVIDER: "off",
+      APP_HEALTH_HOSTS: "app.example.org",
+      APP_HEALTH_BACKGROUND: "false",
+    },
+    {
+      github: async (url, opts) => {
+        calls.push([url, opts.method]);
+        return Response.json(
+          url.includes("/statuses")
+            ? [
+                {
+                  id: 22,
+                  environment: "production",
+                  state: "success",
+                  created_at: now,
+                },
+              ]
+            : [{ id: 11, environment: "production", sha: "a".repeat(40) }],
+        );
+      },
+      probe: async () => ({ ok: false, status: 503, latency: 42 }),
+    },
+  );
+  const path = "incidents/" + id;
+  await client()(path, null, 401);
+  await a("links/" + id);
+  await a("log-analysis/" + id + "/a1");
+  const token = "fixture" + "x".repeat(24);
+  await a(path + "/github", {
+    repo: "owner/repo",
+    environment: "production",
+    token,
+  });
+  await a(path + "/health", { url: "https://app.example.org/health" });
+  await a(path + "/check", {});
+  await a(path + "/check", {});
+  const data = await a(path);
+  assert.equal(data.github.repo, "owner/repo");
+  assert.equal(data.monitor.status, 503);
+  assert.equal(data.monitor.health, "unknown");
+  assert.ok(data.events.some((e) => e.kind === "deployment"));
+  assert.ok(
+    data.events.some(
+      (e) => e.kind === "failure" && e.correlation?.sha === "a".repeat(40),
+    ),
+  );
+  assert.ok(
+    (await a(path + "/search", { query: "resource health failure" })).matches
+      .length,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(data),
+    /fixture-private|private-value|fixturex/,
+  );
+  assert.equal(calls.length, 2);
+  await b(path, null, 404);
+  await b(path + "/search", { query: "failure" }, 404);
+  await b(
+    path + "/github",
+    { repo: "owner/repo", environment: "production" },
+    404,
+  );
+  await b(path + "/health", { url: "https://app.example.org/health" }, 404);
+  await b(path + "/check", {}, 404);
+  await b(path + "/health", null, 404, "DELETE");
+  await a(path + "/health", { url: "https://127.0.0.1" }, 400);
+  const owner = (await a("session")).user.id,
+    member = (await b("session")).user.id;
+  await a("team/members", { memberId: member, role: "analyst", label: "Team" });
+  await b(path, null, 403, "GET", { "X-Relay-Workspace": owner });
+  await a(path + "/health", null, 200, "DELETE");
+  await a(path + "/github", null, 200, "DELETE");
+  assert.equal((await a(path)).monitor, null);
+  assert.equal((await a(path)).github, null);
+  await a("links/" + id, null, 200, "DELETE");
+  await a(path, null, 404);
+});
+
+test("historical context is opt-in and sent only as fixed incident observations to mock model", async (t) => {
+  const prompts = [];
+  const { a, id, writes } = await fixture(t, async (_url, opt) => {
+    prompts.push(JSON.parse(JSON.parse(opt.body).messages[1].content));
+    return {
+      ok: true,
+      json: async () => ({ message: { content: "Check the resource." } }),
+    };
+  });
+  await a("links/" + id);
+  await a("chat", { id, message: "resource health failure", assist: "answer" });
+  await a("chat", {
+    id,
+    message: "resource health failure",
+    assist: "answer",
+    includeIncidentMemory: true,
+  });
+  assert.deepEqual(prompts[0].historicalIncidents, []);
+  assert.ok(prompts[1].historicalIncidents.some((e) => e.kind === "failure"));
+  assert.doesNotMatch(
+    JSON.stringify(prompts[1].historicalIncidents),
+    /fixture-private|private-value|resource-private/,
+  );
+  assert.equal(writes(), 0);
 });

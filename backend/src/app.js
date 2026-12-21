@@ -26,6 +26,7 @@ async function createApp(
   adapter = connect,
   modelFetch = fetch,
   emailTransport,
+  integrations = {},
 ) {
   const app = express();
   configureProxyTrust(app, env);
@@ -40,7 +41,7 @@ async function createApp(
       mail,
       env,
     });
-  let poller, backupScheduler;
+  let poller, backupScheduler, appPoller;
   try {
     poller = require("./monitoring/incident-poller").createIncidentPoller({
       db,
@@ -49,9 +50,15 @@ async function createApp(
       notifications,
       requireVerified: mail.required,
     });
+    appPoller = require("./incidents/health").createAppPoller(
+      db,
+      env,
+      mail.required,
+    );
     backupScheduler =
       require("./storage/backup-scheduler").createBackupScheduler({ db, env });
   } catch (error) {
+    await appPoller?.close();
     await poller?.close();
     await notifications.close();
     mail.close?.();
@@ -60,6 +67,7 @@ async function createApp(
   }
   app.locals.close = async () => {
     await backupScheduler.close();
+    await appPoller.close();
     await poller.close();
     await notifications.close();
     mail.close?.();
@@ -115,6 +123,11 @@ async function createApp(
   registerConnectionRoutes(app, { adapter, env, db, notifications });
   registerMonitoringRoutes(app, notifications);
   registerRunTrace(app);
+  require("./routes/incidents.routes").registerIncidentRoutes(
+    app,
+    env,
+    integrations,
+  );
   registerAssistantRoutes(app);
   registerActionRoutes(app);
 

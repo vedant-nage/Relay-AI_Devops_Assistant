@@ -1,5 +1,6 @@
 import { Monitoring, Resources } from "./Operations";
 import Assistant from "./Assistant";
+import Incidents from "./Incidents";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -76,6 +77,7 @@ const names = [
   "Overview",
   "AI Assistant",
   "Monitoring",
+  "Incidents",
   "Docker",
   "Kubernetes",
   "Connections",
@@ -88,6 +90,7 @@ const icons = [
   LayoutGrid,
   MessageSquareText,
   Activity,
+  Clock,
   Container,
   Boxes,
   Cable,
@@ -1077,6 +1080,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     assist = false,
     contextId,
     threadId = crypto.randomUUID(),
+    includeIncidentMemory = false,
   ) {
     if (sharedWorkspace && (data.workspaceRole !== "analyst" || assist)) {
       notify("This workspace permits only local investigations for analysts.");
@@ -1092,6 +1096,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           message: q,
           assist,
           contextId,
+          includeIncidentMemory,
           thread: threadId,
         }),
       assist !== "answer",
@@ -1238,9 +1243,11 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           if (
             sharedWorkspace &&
             (p === "Approvals" ||
+              p === "Incidents" ||
               (p === "AI Assistant" && data.workspaceRole !== "analyst"))
           )
             return null;
+          if (user.demo && p === "Incidents") return null;
           const Icon = icons[i];
           return (
             <button
@@ -1341,6 +1348,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
             <p>Loading workspace…</p>
           ) : (
             <>
+              {page === "Incidents" && <Incidents {...{ links, api }} />}
               {page === "Monitoring" &&
                 (links.length ? (
                   <Monitoring {...{ links, snap, api, ask, initial }} />

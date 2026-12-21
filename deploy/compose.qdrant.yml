@@ -1,0 +1,16 @@
+# Overlay: docker compose -f docker-compose.yml -f deploy/compose.qdrant.yml up -d
+services:
+  relay:
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Generate a distinct random QDRANT_API_KEY}
+      LOCAL_EMBEDDINGS_MODEL: ${LOCAL_EMBEDDINGS_MODEL:-}
+      LOCAL_EMBEDDINGS_URL: ${LOCAL_EMBEDDINGS_URL:-http://ollama:11434}
+  qdrant:
+    image: ${QDRANT_IMAGE:?Set an operator-reviewed Qdrant image (prefer immutable digest)}
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Generate a distinct random QDRANT_API_KEY}
+    volumes:
+      - relayvectors:/qdrant/storage
+volumes:
+  relayvectors:

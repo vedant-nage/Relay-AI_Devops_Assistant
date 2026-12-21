@@ -119,6 +119,18 @@ function registerActionRoutes(app) {
       );
       text = verification.text;
       await finish("submitted");
+      if (!req.user.demo) {
+        try {
+          await require("../incidents/history").recordVerification(
+            req.space,
+            link,
+            current,
+            verification.status,
+          );
+        } catch {
+          /* History failure must not change remediation outcome. */
+        }
+      }
       await req.audit(text, link.name, a.title);
     } catch (e) {
       await finish(dispatched ? "uncertain" : "failed");

@@ -22,6 +22,8 @@ jobs:
     env:
       CI: 'true'
       AI_PROVIDER: 'off'
+      APP_HEALTH_BACKGROUND: 'false'
+      LOCAL_EMBEDDINGS_MODEL: ''
       INCIDENT_EMAIL_ALERTS: 'false'
       BACKGROUND_MONITORING: 'false'
       BACKUP_SCHEDULE_ENABLED: 'false'
@@ -59,6 +61,18 @@ jobs:
         run: docker build --tag relay-ci:local .
       - name: Isolated container smoke check
         run: docker run --rm --network none --entrypoint node relay-ci:local scripts/ci-smoke.js
+      - name: Disposable Qdrant integration smoke
+        timeout-minutes: 4
+        run: |
+          set -eu
+          key="$(openssl rand -hex 32)"
+          docker network create --internal relay-ci-vectors
+          trap 'docker rm -f relay-ci-qdrant >/dev/null 2>&1 || true; docker network rm relay-ci-vectors >/dev/null 2>&1 || true' EXIT
+          docker run -d --name relay-ci-qdrant --network relay-ci-vectors --network-alias qdrant \
+            -e QDRANT__SERVICE__API_KEY="$key" qdrant/qdrant:v1.20.4
+          docker run --rm --network relay-ci-vectors --entrypoint node \
+            -e QDRANT_URL=http://qdrant:6333 -e QDRANT_API_KEY="$key" \
+            relay-ci:local scripts/ci-qdrant-smoke.js
       - name: Audit locked dependencies
         # Report all manifests, even if a previous check failed; fail on high
         # and critical advisories or inability to complete the audit.

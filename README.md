@@ -86,3 +86,7 @@ per-IP request quotas, endpoint policies, and trusted reverse proxy configuratio
 
 See [CI validation and safety limits](docs/CI.md) for the automated test,
 security and container-build workflow. Production deployment is not automatic.
+
+### Incident intelligence
+
+See [incident timeline, GitHub deployment import, application health checks and optional self-hosted Qdrant](docs/INCIDENTS.md) for configuration and safety limits.
