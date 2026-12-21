@@ -183,7 +183,10 @@ function serviceAccount(c, env) {
     "Use a current relay-reader token issued for at most one hour.",
     403,
   );
-  const reader = kubernetes(settings);
+  const reader = kubernetes({
+    ...settings,
+    network: require("../security/provider-network").providerNetwork(env),
+  });
   // Restrict Relay itself even when the supplied service account has wider RBAC.
   return {
     inventory: reader.inventory,

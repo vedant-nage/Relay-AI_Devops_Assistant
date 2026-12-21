@@ -232,7 +232,7 @@ test("existing AWS connections must be reverified before any provider access", a
     },
   };
   const user = { id: "owner", demo: false };
-  let link = { _id: "old", kind: "AWS", secret: "ciphertext" };
+  let link = { _id: "old", owner: user.id, kind: "AWS", secret: "ciphertext" };
   let credential = {
     mode: "role",
     region: "ap-south-1",
@@ -243,6 +243,7 @@ test("existing AWS connections must be reverified before any provider access", a
     workspaceUser: user,
     workspaceRole: "owner",
     space: { get: async () => link },
+    assertSession: async () => {},
   };
   registerWorkspace(app, {
     connector: {},

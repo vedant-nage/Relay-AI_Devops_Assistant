@@ -104,18 +104,35 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
   t.after(() => server.close());
   const endpoint = "https://127.0.0.1:" + server.address().port;
   const { transport } = require("../../src/providers/http-transport");
+  const local = { RELAY_ALLOW_LOCAL_PROVIDER: "true" };
+  const network =
+    require("../../src/security/provider-network").providerNetwork(local);
   await assert.rejects(
-    transport({ endpoint, ca: cert }, "/slow", "GET", null, false, 100),
+    transport(
+      { endpoint, ca: cert, network },
+      "/slow",
+      "GET",
+      null,
+      false,
+      100,
+    ),
     /aborted/i,
   );
   await assert.rejects(
-    transport({ endpoint, ca: cert }, "/truncated", "GET", null, true, 1000),
+    transport(
+      { endpoint, ca: cert, network },
+      "/truncated",
+      "GET",
+      null,
+      true,
+      1000,
+    ),
     /Incomplete|aborted|socket hang up/i,
   );
   const docker = connect(
     "Docker",
     { endpoint, ca: cert, cert, key },
-    { DOCKER_ORIGINS: endpoint },
+    { ...local, DOCKER_ORIGINS: endpoint },
   );
   const [row] = await docker.inventory();
   assert.equal(row.name, "worker");
@@ -131,7 +148,7 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
   const kube = connect(
     "Kubernetes",
     { endpoint, ca: cert, token: "fixture", namespace: "team" },
-    { KUBE_ORIGINS: endpoint },
+    { ...local, KUBE_ORIGINS: endpoint },
   );
   assert.doesNotMatch(
     JSON.stringify(await kube.group("Events")),
@@ -140,7 +157,7 @@ test("Docker mTLS and Kubernetes bearer transport with local HTTPS fixtures", as
   const untrusted = connect(
     "Kubernetes",
     { endpoint, token: "fixture", namespace: "team" },
-    { KUBE_ORIGINS: endpoint },
+    { ...local, KUBE_ORIGINS: endpoint },
   );
   await assert.rejects(untrusted.inventory(), /self.signed|certificate/i);
   const [deployment] = await kube.inventory();

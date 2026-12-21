@@ -1,5 +1,7 @@
 if (require("node:fs").existsSync(".env")) process.loadEnvFile(".env");
 const { createApp } = require("./app");
+const { gracefulShutdown, shutdownTimeout } = require("./services/shutdown");
+const timeout = shutdownTimeout(process.env);
 if (
   process.env.PUBLIC_ORIGIN &&
   !process.env.PUBLIC_ORIGIN.startsWith("https://")
@@ -13,18 +15,16 @@ createApp()
         "Open " + (process.env.PUBLIC_ORIGIN || "http://127.0.0.1:" + port),
       ),
     );
-    let closing = false;
-    const close = () => {
-      if (closing) return;
-      closing = true;
-      server.close(async () => {
-        try {
-          await app.locals.close();
-        } catch {
-          process.exitCode = 1;
-        }
+    const shutdown = gracefulShutdown(server, app, timeout, () => {
+      console.error(
+        "Shutdown deadline exceeded; interrupted operations will be reconciled on restart.",
+      );
+      process.exit(1);
+    });
+    const close = () =>
+      shutdown().catch(() => {
+        process.exitCode = 1;
       });
-    };
     process.once("SIGINT", close);
     process.once("SIGTERM", close);
   })

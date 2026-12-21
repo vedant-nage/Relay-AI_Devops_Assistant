@@ -29,6 +29,7 @@ async function createApp(
   integrations = {},
 ) {
   const app = express();
+  const waitForRequests = require("./services/shutdown").trackRequests(app);
   configureProxyTrust(app, env);
   const limits = createRateLimits(env);
   const mail = createEmail(env, emailTransport);
@@ -43,6 +44,7 @@ async function createApp(
     });
   let poller, backupScheduler, appPoller;
   try {
+    await require("./storage/action-recovery").recoverInterruptedActions(db);
     poller = require("./monitoring/incident-poller").createIncidentPoller({
       db,
       adapter,
@@ -61,17 +63,41 @@ async function createApp(
     await appPoller?.close();
     await poller?.close();
     await notifications.close();
-    mail.close?.();
+    await mail.close?.();
     await db.close();
     throw error;
   }
-  app.locals.close = async () => {
-    await backupScheduler.close();
-    await appPoller.close();
-    await poller.close();
-    await notifications.close();
-    mail.close?.();
-    await db.close();
+  let stopped, closed;
+  app.locals.beginShutdown = () => {
+    app.locals.draining = true;
+    if (!stopped)
+      stopped = Promise.allSettled([
+        backupScheduler.close(),
+        appPoller.close(),
+        poller.close(),
+        notifications.close(),
+      ]);
+    return stopped;
+  };
+  app.locals.close = () => {
+    if (!closed) {
+      const workers = app.locals.beginShutdown();
+      closed = (async () => {
+        const results = await workers;
+        await waitForRequests();
+        // Incident outbox entries created during draining are durable; the
+        // stopped dispatcher will pick them up after restart. Drain existing
+        // best-effort account mail before closing the transport.
+        try {
+          await mail.close?.();
+        } finally {
+          await db.close();
+        }
+        if (results.some((result) => result.status === "rejected"))
+          throw Error("A worker failed during shutdown");
+      })();
+    }
+    return closed;
   };
   app.disable("x-powered-by");
   app.use(
@@ -82,6 +108,16 @@ async function createApp(
       strictTransportSecurity: env.PUBLIC_ORIGIN ? undefined : false,
     }),
   );
+  app.use("/api", (_req, res, next) => {
+    if (app.locals.draining)
+      return res
+        .status(503)
+        .set("Retry-After", "30")
+        .set("Cache-Control", "no-store")
+        .set("Connection", "close")
+        .json({ error: "Relay is shutting down. Try again shortly." });
+    next();
+  });
   limits.registerIP(app);
   registerRequestOrigin(app, { env });
   app.use(express.json({ limit: "128kb" }));

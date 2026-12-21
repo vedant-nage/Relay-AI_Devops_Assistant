@@ -163,7 +163,9 @@ function registerTeamRoutes(app, { db, root, mail }) {
       await assertSession();
       const fresh = await resolve();
       ensure(
-        fresh?.member.rev === member.rev,
+        fresh?.member.rev === member.rev &&
+          fresh.member.owner === selected &&
+          version(fresh.account) === req.workspaceVersion,
         "Workspace access changed.",
         403,
       );

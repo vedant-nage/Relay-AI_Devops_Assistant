@@ -61,25 +61,25 @@ function createEmail(env, injectedTransport) {
   // Bounded, best-effort queue. No token, recipient, SMTP response or credential
   // is logged. An unavailable transport cannot disclose account existence.
   const pending = [];
-  let running = false,
-    closed = false;
-  async function drain() {
-    if (running || closed) return;
-    running = true;
-    try {
-      while (!closed && pending.length) {
-        try {
-          await pending.shift()();
-        } catch {
-          /* user can request a new link */
+  let running, closing;
+  function drain() {
+    if (!running) {
+      running = (async () => {
+        while (pending.length) {
+          try {
+            await pending.shift()();
+          } catch {
+            /* user can request a new link */
+          }
         }
-      }
-    } finally {
-      running = false;
+      })().finally(() => {
+        running = undefined;
+      });
     }
+    return running;
   }
   function enqueue(work) {
-    if (closed || pending.length >= 100) return false;
+    if (closing || pending.length >= 100) return false;
     pending.push(work);
     setImmediate(drain);
     return true;
@@ -106,9 +106,13 @@ function createEmail(env, injectedTransport) {
     send,
     link,
     close() {
-      closed = true;
-      pending.length = 0;
-      transport.close?.();
+      if (!closing)
+        closing = (async () => {
+          // No new queued work; finish what was accepted before closing.
+          while (running || pending.length) await drain();
+          transport.close?.();
+        })();
+      return closing;
     },
   };
 }

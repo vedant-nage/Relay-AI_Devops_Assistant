@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
     ports:
       - "127.0.0.1:5000:5000"
+    stop_grace_period: 35s
     environment:
       BIND: 0.0.0.0
       PORT: 5000
@@ -19,6 +20,8 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       DOCKER_ORIGINS: ${DOCKER_ORIGINS:-}
       KUBE_ORIGINS: ${KUBE_ORIGINS:-}
+      RELAY_PROVIDER_PRIVATE_IPS: ${RELAY_PROVIDER_PRIVATE_IPS:-}
+      SHUTDOWN_TIMEOUT_MS: ${SHUTDOWN_TIMEOUT_MS:-30000}
       INVITE_CODE: ${INVITE_CODE:-}
       DEMO: ${DEMO:-true}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}

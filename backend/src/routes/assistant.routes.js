@@ -38,8 +38,15 @@ function registerAssistantRoutes(app) {
     );
     const last = recent.find((c) => c.target)?.target;
     const latest = recent.find((c) => c.evidence);
-    const propose = (data) =>
-      req.space.add(
+    const propose = async (data) => {
+      await req.assertSession();
+      ensure(
+        req.workspaceRole === "owner" &&
+          (await req.space.get("link", id))?.rev === link.rev,
+        "Connection or workspace changed.",
+        409,
+      );
+      return req.space.add(
         "action",
         req.scrub({
           ...data,
@@ -58,8 +65,9 @@ function registerAssistantRoutes(app) {
           until: Date.now() + 300000,
         }),
         uuid(),
-        300000,
+        req.user.demo ? 300000 : 7 * 86400000,
       );
+    };
     let result;
     try {
       if (assist === "answer") {
@@ -125,35 +133,60 @@ function registerAssistantRoutes(app) {
           ],
         };
       } else if (assist === true) {
-        ensure(req.ai.stats.provider !== "off", "Model routing is disabled.");
-        const intent = await step("Select read tool", () =>
-          req.ai.route(link.kind, safeText(message)),
-        );
-        const query = {
-          inventory: "show resources",
-          problems: "list unhealthy resources",
-          diagnosis: "investigate unhealthy resources",
-          images: "list images",
-          services: "list services",
-          nodes: "list nodes",
-          buckets: "list buckets",
-          deployments: "list deployments",
-          pods: "list pods",
-        }[intent];
-        if (!query)
-          result = {
-            text: "Please rephrase as a read-only request, or use the local controls to propose a change.",
-          };
-        else {
+        let intent;
+        // Optional model routing cannot prevent local read-only checks.
+        try {
+          if (req.ai.stats.provider !== "off")
+            intent = await step("Select read tool", () =>
+              req.ai.route(link.kind, safeText(message)),
+            );
+        } catch {
+          // Includes unavailable provider, quota and invalid model response.
+        }
+        await req.assertSession();
+        if (!intent) {
           result = await investigate({
             agent,
             link,
-            message: query,
-            original: message,
+            message,
             last,
             propose: null,
           });
-          result.steps = ["Model selected " + intent, ...(result.steps || [])];
+          result.aiUnavailable = true;
+          result.steps = [
+            "AI routing unavailable; used local diagnostics",
+            ...(result.steps || []),
+          ];
+        } else {
+          const query = {
+            inventory: "show resources",
+            problems: "list unhealthy resources",
+            diagnosis: "investigate unhealthy resources",
+            images: "list images",
+            services: "list services",
+            nodes: "list nodes",
+            buckets: "list buckets",
+            deployments: "list deployments",
+            pods: "list pods",
+          }[intent];
+          if (!query)
+            result = {
+              text: "Please rephrase as a read-only request, or use the local controls to propose a change.",
+            };
+          else {
+            result = await investigate({
+              agent,
+              link,
+              message: query,
+              original: message,
+              last,
+              propose: null,
+            });
+            result.steps = [
+              "Model selected " + intent,
+              ...(result.steps || []),
+            ];
+          }
         }
       } else
         result = await investigate({
@@ -206,6 +239,7 @@ function registerAssistantRoutes(app) {
     ensure(row?.evidence, "No evidence available.", 404);
     ensure(req.ai.stats.provider !== "off", "AI is disabled.");
     await req.loadCredentialFilter();
+    await req.assertSession();
     let text;
     try {
       text = await req.ai.explain(
@@ -226,6 +260,7 @@ function registerAssistantRoutes(app) {
         503,
       );
     }
+    await req.assertSession();
     await req.space.add("chat", {
       link: row.link,
       thread: row.thread,

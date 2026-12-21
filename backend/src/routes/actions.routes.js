@@ -6,6 +6,11 @@ const { step } = require("../monitoring/trace");
 function registerActionRoutes(app) {
   app.post("/api/actions/:id", async (req, res) => {
     ensure(
+      req.workspaceRole === "owner",
+      "Only workspace owners can approve changes.",
+      403,
+    );
+    ensure(
       ["approve", "reject"].includes(req.body.decision),
       "Choose approve or reject.",
     );

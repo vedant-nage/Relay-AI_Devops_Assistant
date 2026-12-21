@@ -90,3 +90,7 @@ security and container-build workflow. Production deployment is not automatic.
 ### Incident intelligence
 
 See [incident timeline, GitHub deployment import, application health checks and optional self-hosted Qdrant](docs/INCIDENTS.md) for configuration and safety limits.
+
+Deployment-critical backend configuration (workspace delegation, direct
+provider network policy, AI fallback, and restart/shutdown behavior) is
+documented in [backend/docs/deployment-hardening.md](backend/docs/deployment-hardening.md).

@@ -48,12 +48,39 @@ function registerWorkspace(
       );
     req.link = async (id) => {
       ensure(typeof id === "string" && id, "Connection unavailable.", 404);
+      await req.assertSession();
       const link = await space.get("link", id);
-      ensure(link, "Connection unavailable.", 404);
+      ensure(link?.owner === user.id, "Connection unavailable.", 404);
+      const scopedAgent = (agent) => {
+        if (req.workspaceRole === "owner") return agent;
+        const reads = {};
+        for (const method of [
+          "inventory",
+          "inspect",
+          "metric",
+          "group",
+          "extra",
+          "logAnalysis",
+        ]) {
+          if (typeof agent[method] !== "function") continue;
+          reads[method] = async (...args) => {
+            await req.assertSession();
+            ensure(
+              (await space.get("link", id))?.rev === link.rev,
+              "Connection changed.",
+              409,
+            );
+            return agent[method](...args);
+          };
+        }
+        return reads;
+      };
       if (link.paired)
         return {
           link,
-          agent: await connector.agent(user.id, link, req.workspaceVersion),
+          agent: scopedAgent(
+            await connector.agent(user.id, link, req.workspaceVersion),
+          ),
         };
       const credentials = user.demo
         ? null
@@ -81,7 +108,7 @@ function registerWorkspace(
               env,
             )
           : adapter(link.kind, credentials, env);
-      return { link, agent };
+      return { link, agent: scopedAgent(agent) };
     };
     if (!user.demo && req.workspaceRole === "owner" && !models.has(user.id)) {
       const ai = modelConfigured

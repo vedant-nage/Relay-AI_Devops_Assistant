@@ -935,3 +935,85 @@ test("historical context is opt-in and sent only as fixed incident observations 
   );
   assert.equal(writes(), 0);
 });
+
+test("AI-assisted routing degrades to local read-only diagnostics when off or unavailable", async (t) => {
+  let calls = 0;
+  const off = await fixture(t, undefined, { AI_PROVIDER: "off" });
+  const failed = await fixture(t, async () => {
+    calls++;
+    throw Error("simulated model offline");
+  });
+  for (const { a, id, writes } of [off, failed]) {
+    const answer = await a("chat", {
+      id,
+      message: "show resources",
+      assist: true,
+    });
+    assert.equal(answer.aiUnavailable, true);
+    assert.match(answer.steps[0], /local diagnostics/);
+    assert.match(answer.text, /1 matching resources/i);
+    const change = await a("chat", {
+      id,
+      message: "restart api",
+      assist: true,
+    });
+    assert.equal(change.proposal, undefined);
+    assert.equal(writes(), 0);
+    // Explicit local requests still follow normal owner approval.
+    const local = await a("chat", { id, message: "restart api" });
+    assert.ok(local.proposal);
+  }
+  assert.equal(calls, 2);
+});
+
+test("rotating the workspace owner's password during shared inventory withholds stale results", async (t) => {
+  const { a, b, id, onInventory, account } = await fixture(t);
+  const owner = (await a("session")).user.id;
+  const member = (await b("session")).user.id;
+  await a("team/members", { memberId: member, role: "viewer", label: "Team" });
+  let entered, release;
+  const started = new Promise((r) => {
+    entered = r;
+  });
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  onInventory(async () => {
+    entered();
+    await gate;
+  });
+  const shared = { "X-Relay-Workspace": owner };
+  const reading = b("links/" + id, null, 403, "GET", shared);
+  await started;
+  try {
+    await a("auth/change-password", {
+      currentPassword: account.password,
+      password: "new-password-fixture",
+      confirmPassword: "new-password-fixture",
+    });
+  } finally {
+    release();
+  }
+  await reading;
+  const state = await b("state", null, 200, "GET", shared);
+  assert.equal(state.workspaceRole, "viewer");
+});
+
+test("AI routing budget exhaustion falls back without a model call", async (t) => {
+  let calls = 0;
+  const { a, id } = await fixture(
+    t,
+    async () => {
+      calls++;
+      throw Error("must not call");
+    },
+    { AI_CALL_LIMIT: "0" },
+  );
+  const result = await a("chat", {
+    id,
+    message: "show resources",
+    assist: true,
+  });
+  assert.equal(result.aiUnavailable, true);
+  assert.equal(calls, 0);
+});

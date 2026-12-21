@@ -3,7 +3,8 @@ const { uuid } = require("../storage/store");
 const { traceRun } = require("../monitoring/trace");
 function registerRunTrace(app) {
   const runs = new Map();
-  app.get("/api/runs/:id", (req, res) => {
+  app.get("/api/runs/:id", async (req, res) => {
+    await req.assertSession();
     const trace = runs.get(
       req.user.id + ":" + req.workspaceUser.id + ":" + req.params.id,
     );
