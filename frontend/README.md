@@ -45,4 +45,4 @@ The script builds and serves the real frontend against a disposable in-memory
 backend, uses fake provider adapters, disables external AI, and writes
 screenshots to the OS temporary directory. No real provider credentials or
 network services are required. This optional tool is not added to the production
-dependency lock or hosted CI.
+dependency lock; the dedicated manual/verification-branch workflow installs it temporarily on a standard runner.

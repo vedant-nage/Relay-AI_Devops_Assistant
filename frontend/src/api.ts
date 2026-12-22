@@ -34,6 +34,8 @@ const client = axios.create({
   withCredentials: true,
   headers: { "X-Copilot": "web", "Content-Type": "application/json" },
 });
+let logoutInProgress = false;
+
 export async function api(
   path: string,
   data?: unknown,
@@ -45,6 +47,7 @@ export async function api(
   // stay within the existing same-origin authorization boundary.
   validateApiPath(path);
   const workspace = workspaceSelection();
+  if (path === "logout") logoutInProgress = true;
   try {
     const response = await client.request({
       url: path,
@@ -55,8 +58,10 @@ export async function api(
     });
     return response.data;
   } catch (error) {
+    if (path === "logout") logoutInProgress = false;
     if (axios.isAxiosError(error)) {
       if (
+        !logoutInProgress &&
         error.response?.status === 401 &&
         (!path.startsWith("auth/") ||
           path === "auth/profile" ||

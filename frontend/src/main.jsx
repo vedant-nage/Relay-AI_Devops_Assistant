@@ -1660,10 +1660,14 @@ function App() {
           navigate("/login", { replace: true });
         }}
         onLogout={() => {
-          clearWorkspace();
-          updateUser(null);
-          setLoginNotice("");
-          navigate("/", { replace: true });
+          // Replace the authenticated URL before reloading. A document
+          // boundary discards all tenant-scoped state and in-flight UI work,
+          // and avoids the router's authenticated/anonymous redirect race.
+          const url = new URL(window.location.href);
+          url.searchParams.delete("workspace");
+          url.hash = "#/";
+          window.history.replaceState(null, "", url);
+          window.location.reload();
         }}
       />
     );

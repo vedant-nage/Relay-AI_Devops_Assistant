@@ -190,6 +190,7 @@ const { once } = require("node:events");
     await page
       .getByRole("heading", { name: "Know what broke. Know what to do." })
       .waitFor();
+    assert.equal((await check("session", undefined, "GET")).user, null);
     // real login round trip + mobile theme/persistence.
     await page
       .getByRole("link", { name: "Sign in", exact: true })
@@ -216,6 +217,9 @@ const { once } = require("node:events");
     console.log(
       "Browser smoke passed: public landing, themes, registration/onboarding, real session/authenticated APIs, 14 dashboard routes, sign-out/login, and mobile layout.",
     );
+  } catch (error) {
+    console.error("Browser smoke failed at:", new URL(page.url()).hash, await page.locator("h1").allTextContents());
+    throw error;
   } finally {
     await browser.close();
     await new Promise((r) => server.close(r));
