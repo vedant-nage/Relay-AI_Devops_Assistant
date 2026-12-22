@@ -1,4 +1,4 @@
-// Disposable mirror only. No network write or remote ref mutation in this script.
+// Disposable mirror first. Remote write is gated by a separate explicitly authorized workflow.
 const { execFileSync } = require("node:child_process");
 const { mkdtempSync } = require("node:fs");
 const { join } = require("node:path");
@@ -10,6 +10,9 @@ const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1
 const cmd = (exe, args, cwd) => execFileSync(exe, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 const git = (cwd, ...args) => cmd("git", args, cwd);
 const secretPath = "backend/src/.env";
+const removedPaths = [secretPath, "backend/node_modules/"];
+const apply = process.env.RELAY_APPLY_HISTORY === "YES_REWRITE_RELAY_HISTORY";
+let stage = "initialize";
 const digest = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const safeNames = new Set(["README.md", secretPath, ".env", "backend/.env"]);
 const location = (name) => safeNames.has(name) ? name : "path-sha256:" + digest(name);
@@ -47,7 +50,7 @@ try {
     const current = git(source, "rev-parse", "--verify", ref.startsWith("refs/heads/") ? "refs/remotes/origin/" + ref.slice(11) : ref);
     if (current !== sha) throw Error("source ref mismatch");
     const tree = git(source, "rev-parse", sha + "^{tree}");
-    if (git(source, "ls-tree", sha, "--", secretPath)) throw Error("secret path currently tracked");
+    for (const path of removedPaths) if (git(source, "ls-tree", sha, "--", path)) throw Error("removed path currently tracked");
     trees.push([ref, tree]);
     git(mirror, "update-ref", ref, sha);
   }
@@ -55,12 +58,14 @@ try {
   for (const ref of git(mirror, "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean)) {
     if (!advertisedNames.has(ref)) git(mirror, "update-ref", "-d", ref);
   }
-  cmd("python3", ["-m", "git_filter_repo", "--sensitive-data-removal", "--no-fetch", "--force", "--invert-paths", "--path", secretPath], mirror);
+  stage = "filter";
+  cmd("python3", ["-m", "git_filter_repo", "--sensitive-data-removal", "--no-fetch", "--force", "--invert-paths", ...removedPaths.flatMap(p => ["--path", p])], mirror);
   for (const [ref, tree] of trees) {
     if (git(mirror, "rev-parse", ref + "^{tree}") !== tree) throw Error("tip tree changed");
   }
   // Confirm the filtered path is absent throughout reachable history.
-  if (git(mirror, "log", "--all", "--format=%H", "--", secretPath)) throw Error("path remains");
+  if (git(mirror, "log", "--all", "--format=%H", "--", ...removedPaths)) throw Error("path remains");
+  stage = "verify";
   const stats = { illustrative: 0, unresolved: 0 };
   const result = scanHistory(mirror, entry => describe(mirror, entry, stats));
   if (git(source, "ls-remote", "--refs", "origin") !== advertised) throw Error("source refs changed");
@@ -85,8 +90,34 @@ try {
   }
   console.log("Dry-run summary:", JSON.stringify({ refs: refs.length, ...result, ...stats, binaryChecked, binaryFindings, tipTreesIdentical: true, removedPathAbsent: true }));
   // An actual publication gate must also consider caches, forks and sensitive data outside Git.
-  process.exitCode = stats.unresolved || result.skipped || binaryFindings || stats.illustrative + stats.unresolved !== result.findings ? 1 : 0;
+  const blocked = stats.unresolved || result.skipped || binaryFindings ||
+    (result.binary > 0 && binaryChecked === 0) ||
+    stats.illustrative + stats.unresolved !== result.findings;
+  if (blocked) process.exitCode = 1;
+  else if (apply) {
+    stage = "pre-push";
+    const token = process.env.RELAY_HISTORY_TOKEN;
+    const url = "https://github.com/vedant-nage/Relay-AI_Devops_Assistant.git";
+    if (!token || process.env.GITHUB_REPOSITORY !== "vedant-nage/Relay-AI_Devops_Assistant" ||
+        process.env.GITHUB_REF !== "refs/heads/main" ||
+        refs.find(x => x[1] === "refs/heads/main")?.[0] !== process.env.GITHUB_SHA ||
+        git(source, "ls-remote", "--refs", "origin") !== advertised) throw Error("authorization or lease mismatch");
+    const expected = refs.map(([old, ref]) => ({ old, ref, sha: git(mirror, "rev-parse", ref) }));
+    const authEnv = { ...env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+      GIT_CONFIG_VALUE_0: "AUTHORIZATION: basic " + Buffer.from("x-access-token:" + token).toString("base64") };
+    // No branch-protection bypass; atomic update with a separate old-SHA lease per ref.
+    stage = "atomic-push";
+    execFileSync("git", ["push", "--atomic",
+      ...expected.map(x => "--force-with-lease=" + x.ref + ":" + x.old),
+      url, ...expected.map(x => x.ref + ":" + x.ref)], {
+      cwd: mirror, env: authEnv, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024
+    });
+    stage = "post-push-verify";
+    const actual = git(source, "ls-remote", "--refs", "origin").split("\n").map(l => l.split("\t"));
+    if (actual.length !== expected.length || expected.some(x => !actual.some(([sha, ref]) => sha === x.sha && ref === x.ref))) throw Error("remote verification failed");
+    console.log("Atomic cleanup pushed and verified:", JSON.stringify(expected.map(({ref,sha}) => ({ref,sha}))));
+  }
 } catch {
-  console.error("Cleanup rehearsal incomplete. No remote changes were made; raw errors omitted.");
+  console.error("Cleanup incomplete at stage:", stage, "Raw errors omitted. Check remote refs before retrying.");
   process.exitCode = 2;
 }
