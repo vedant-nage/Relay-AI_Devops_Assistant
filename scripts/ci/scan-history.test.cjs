@@ -1,0 +1,37 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { mkdtempSync, writeFileSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { scanHistory } = require("./scan-history.cjs");
+
+test("audits deleted secrets on branches and tags without displaying values", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "relay-scan-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+  git("init", "-b", "main");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "user.name", "Fixture");
+  writeFileSync(join(repo, "README.md"), "fixture");
+  git("add", ".");
+  git("commit", "-m", "baseline");
+  git("checkout", "-b", "historical");
+  const token = "ghp_" + "A".repeat(36);
+  writeFileSync(join(repo, ".env"), "TOKEN=" + token);
+  git("add", ".env");
+  git("commit", "-m", "fixture credentials");
+  git("tag", "-a", "fixture", "-m", token);
+  git("rm", ".env");
+  git("commit", "-m", "remove fixture");
+  git("checkout", "main");
+  const logs = [];
+  const result = scanHistory(repo, (entry) => logs.push(entry));
+  assert.equal(result.commits, 3);
+  assert.equal(result.refs, 3);
+  assert.equal(result.findings, 3);
+  assert.equal(result.skipped, 0);
+  assert.match(logs.join("\n"), /Sensitive file path/);
+  assert.match(logs.join("\n"), /annotated tag/);
+  assert.ok(!logs.join("\n").includes(token));
+});

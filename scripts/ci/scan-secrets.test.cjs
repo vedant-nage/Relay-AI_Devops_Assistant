@@ -28,3 +28,9 @@ test("does not mistake ordinary resource identifiers or PEM marker alone for a s
   assert.deepEqual(scan("test.js", "a".repeat(48)), []);
   assert.deepEqual(scan("test.js", "-----BEGIN PRIVATE KEY-----"), []);
 });
+
+test("blocks literal credential assignments and permits empty environment examples", () => {
+  assert.deepEqual(scan("config.txt", "SMTP_PASSWORD=" + "fixture-value"), ["Nonempty credential environment assignment"]);
+  assert.deepEqual(scan(".env.example", 'QDRANT_API_KEY=\nINVITE_CODE=""\n# SMTP_PASSWORD=placeholder'), []);
+  assert.deepEqual(scan("compose.yml", "SMTP_PASSWORD=${SMTP_PASSWORD}"), []);
+});

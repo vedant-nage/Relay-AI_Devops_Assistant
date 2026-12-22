@@ -1,6 +1,6 @@
 // A deliberately narrow, offline check of tracked working-tree files.
 // Never print matched credential text. Not a replacement for secret scanning
-// across Git history or a comprehensive security review.
+// across Git history or a comprehensive security review. See scan-history.cjs.
 const { execFileSync } = require("node:child_process");
 const { lstatSync, readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -17,6 +17,10 @@ const rules = [
   ["OpenAI token", /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}\b/],
   ["Slack token", /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/],
   [
+    "Nonempty credential environment assignment",
+    /^\s*(?:AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|GITHUB_TOKEN|GROQ_API_KEY|OPENAI_API_KEY|SMTP_PASSWORD|MONGO_ROOT_PASSWORD|MONGO_APP_PASSWORD|QDRANT_API_KEY|INVITE_CODE)[ \t]*=[ \t]*["']?[^\s"'#\$<][^\r\n]*$/im,
+  ],
+  [
     "Private key material",
     /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{32,}/,
   ],
@@ -32,6 +36,7 @@ function sensitivePath(file) {
     name === ".env" ||
     (name.startsWith(".env.") && name !== ".env.example") ||
     name === ".vault-key" ||
+    /\.sqlite3?(?:$|[-.])/.test(name) ||
     /^workspace\.db(?:$|[-.])/.test(name) ||
     /\.(?:pem|key|p12|pfx|relay-backup)$/.test(name) ||
     file.toLowerCase().split("/").includes("backups")

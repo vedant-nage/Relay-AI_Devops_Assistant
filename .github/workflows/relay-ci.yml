@@ -40,7 +40,7 @@ jobs:
           package-manager-cache: false
       - name: Verify tracked files and scanner
         run: |
-          node --test scripts/ci/scan-secrets.test.cjs
+          node --test scripts/ci/scan-secrets.test.cjs scripts/ci/scan-history.test.cjs
           node scripts/ci/scan-secrets.cjs
       - name: Install locked dependencies
         run: |

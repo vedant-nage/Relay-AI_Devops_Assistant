@@ -14,3 +14,15 @@ Relay-preview.html
 # Private database backups
 backups/
 *.relay-backup
+
+# Never commit local keys, credential files or database exports.
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
