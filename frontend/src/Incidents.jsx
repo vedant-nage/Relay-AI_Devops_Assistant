@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 
-export default function Incidents({ links, api }) {
+export default function Incidents({ links, api, view = "Incidents" }) {
   const [id, setId] = useState(links[0]?._id || "");
   const [data, setData] = useState(null);
   const [repo, setRepo] = useState(""),
@@ -11,14 +11,18 @@ export default function Incidents({ links, api }) {
     [results, setResults] = useState(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const path = "incidents/" + encodeURIComponent(id);
+  const selectedId = links.some((l) => l._id === id) ? id : links[0]?._id || "";
+  const path = "incidents/" + encodeURIComponent(selectedId);
+  const showGitHub = view === "Deployments";
+  const showHealth = view === "Applications";
+  const showTimeline = view === "Incidents" || view === "Deployments";
   useEffect(() => {
     let active = true;
     setData(null);
     setResults(null);
     setToken("");
     setError("");
-    if (id)
+    if (selectedId)
       api(path)
         .then((d) => {
           if (!active) return;
@@ -33,7 +37,7 @@ export default function Incidents({ links, api }) {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [selectedId]);
   async function work(fn) {
     setBusy(true);
     setError("");
@@ -83,9 +87,14 @@ export default function Incidents({ links, api }) {
       <label>
         Connection{" "}
         <select
-          value={id}
+          value={selectedId}
           disabled={busy}
-          onChange={(e) => setId(e.target.value)}
+          onChange={(e) => {
+            setData(null);
+            setResults(null);
+            setToken("");
+            setId(e.target.value);
+          }}
         >
           {links.map((l) => (
             <option key={l._id} value={l._id}>
@@ -96,166 +105,195 @@ export default function Incidents({ links, api }) {
       </label>
       {error && <p role="alert">{error}</p>}
       {!data ? (
-        <p>Loading incident history…</p>
+        <p>
+          {error
+            ? "Incident data unavailable. Select a connection or refresh the workspace."
+            : "Loading incident history…"}
+        </p>
       ) : (
         <>
-          <div className="incident-grid">
-            <section className="incident-panel">
-              <h2>GitHub deployments</h2>
-              <p>
-                Import successful deployments reported by GitHub for this
-                connection and environment.
-              </p>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const body = { repo, environment, token: token || undefined };
-                  setToken("");
-                  action("/github", body);
-                }}
-              >
-                <label>
-                  Repository
-                  <input
-                    required
-                    value={repo}
-                    placeholder="owner/repository"
-                    onChange={(e) => setRepo(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Environment
-                  <input
-                    required
-                    value={environment}
-                    onChange={(e) => setEnvironment(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Read-only token (private repositories)
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                  />
-                </label>
-                <button disabled={busy}>Import deployments</button>
-              </form>
-              {data.github && (
-                <>
+          {(showGitHub || showHealth) && (
+            <div className="incident-grid">
+              {showGitHub && (
+                <section className="incident-panel">
+                  <h2>GitHub deployments</h2>
                   <p>
-                    Last sync: {new Date(data.github.syncedAt).toLocaleString()}
+                    Import successful deployments reported by GitHub for this
+                    connection and environment.
                   </p>
-                  <button
-                    disabled={busy}
-                    onClick={() => action("/github", undefined, "DELETE")}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const body = {
+                        repo,
+                        environment,
+                        token: token || undefined,
+                      };
+                      setToken("");
+                      action("/github", body);
+                    }}
                   >
-                    Remove import
-                  </button>
-                </>
+                    <label>
+                      Repository
+                      <input
+                        required
+                        value={repo}
+                        placeholder="owner/repository"
+                        onChange={(e) => setRepo(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Environment
+                      <input
+                        required
+                        value={environment}
+                        onChange={(e) => setEnvironment(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Read-only token (private repositories)
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                      />
+                    </label>
+                    <button disabled={busy}>Import deployments</button>
+                  </form>
+                  {data.github && (
+                    <>
+                      <p>
+                        Last sync:{" "}
+                        {new Date(data.github.syncedAt).toLocaleString()}
+                      </p>
+                      <button
+                        disabled={busy}
+                        onClick={() => action("/github", undefined, "DELETE")}
+                      >
+                        Remove import
+                      </button>
+                    </>
+                  )}
+                </section>
               )}
-            </section>
-            <section className="incident-panel">
-              <h2>Application health</h2>
-              <p>
-                Public HTTPS HEAD checks require an operator-approved hostname.
-                Two consistent results are required for a state change.
-              </p>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  action("/health", { url });
-                }}
-              >
-                <label>
-                  Health URL
-                  <input
-                    required
-                    type="url"
-                    value={url}
-                    placeholder="https://app.example.com/health"
-                    onChange={(e) => setUrl(e.target.value)}
-                  />
-                </label>
-                <button disabled={busy}>Save check</button>
-              </form>
-              {data.monitor && (
-                <>
+              {showHealth && (
+                <section className="incident-panel">
+                  <h2>Application health</h2>
                   <p>
-                    Health:{" "}
-                    <strong>
-                      {data.monitor.blocked
-                        ? "Blocked by security policy"
-                        : data.monitor.health}
-                    </strong>
-                    {data.monitor.status
-                      ? " · HTTP " + data.monitor.status
-                      : ""}
-                    {data.monitor.latency != null
-                      ? " · " + data.monitor.latency + " ms"
-                      : ""}
+                    Public HTTPS HEAD checks require an operator-approved
+                    hostname. Two consistent results are required for a state
+                    change.
                   </p>
-                  <p>
-                    {data.monitor.checkedAt
-                      ? new Date(data.monitor.checkedAt).toLocaleString()
-                      : "Not checked yet"}{" "}
-                    ·{" "}
-                    {data.background
-                      ? "Background enabled"
-                      : "Manual checks only"}
-                  </p>
-                  <button disabled={busy} onClick={() => action("/check", {})}>
-                    Check now
-                  </button>{" "}
-                  <button
-                    disabled={busy}
-                    onClick={() => action("/health", undefined, "DELETE")}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      action("/health", { url });
+                    }}
                   >
-                    Remove check
-                  </button>
-                </>
+                    <label>
+                      Health URL
+                      <input
+                        required
+                        type="url"
+                        value={url}
+                        placeholder="https://app.example.com/health"
+                        onChange={(e) => setUrl(e.target.value)}
+                      />
+                    </label>
+                    <button disabled={busy}>Save check</button>
+                  </form>
+                  {data.monitor && (
+                    <>
+                      <p>
+                        Health:{" "}
+                        <strong>
+                          {data.monitor.blocked
+                            ? "Blocked by security policy"
+                            : data.monitor.health}
+                        </strong>
+                        {data.monitor.status
+                          ? " · HTTP " + data.monitor.status
+                          : ""}
+                        {data.monitor.latency != null
+                          ? " · " + data.monitor.latency + " ms"
+                          : ""}
+                      </p>
+                      <p>
+                        {data.monitor.checkedAt
+                          ? new Date(data.monitor.checkedAt).toLocaleString()
+                          : "Not checked yet"}{" "}
+                        ·{" "}
+                        {data.background
+                          ? "Background enabled"
+                          : "Manual checks only"}
+                      </p>
+                      <button
+                        disabled={busy}
+                        onClick={() => action("/check", {})}
+                      >
+                        Check now
+                      </button>{" "}
+                      <button
+                        disabled={busy}
+                        onClick={() => action("/health", undefined, "DELETE")}
+                      >
+                        Remove check
+                      </button>
+                    </>
+                  )}
+                </section>
               )}
-            </section>
-          </div>
-          <section className="incident-panel">
-            <h2>Incident memory</h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                work(async () =>
-                  setResults(await api(path + "/search", { query })),
-                );
-              }}
-            >
-              <label>
-                Search past incidents
-                <input
-                  value={query}
-                  maxLength={300}
-                  required
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="e.g. memory pressure"
-                />
-              </label>
-              <button disabled={busy}>Search</button>
-            </form>
-            {results && (
-              <>
-                <p>Retrieval: {results.source}</p>
-                {renderEvents(results.matches)}
-              </>
-            )}
-          </section>
-          <section className="incident-panel">
-            <div className="row">
-              <h2>Incident timeline</h2>
-              <button disabled={busy} onClick={() => work(refresh)}>
-                Refresh
-              </button>
             </div>
-            {renderEvents(data.events)}
-          </section>
+          )}
+          {view === "Incidents" && (
+            <section className="incident-panel">
+              <h2>Incident memory</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  work(async () =>
+                    setResults(await api(path + "/search", { query })),
+                  );
+                }}
+              >
+                <label>
+                  Search past incidents
+                  <input
+                    value={query}
+                    maxLength={300}
+                    required
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="e.g. memory pressure"
+                  />
+                </label>
+                <button disabled={busy}>Search</button>
+              </form>
+              {results && (
+                <>
+                  <p>Retrieval: {results.source}</p>
+                  {renderEvents(results.matches)}
+                </>
+              )}
+            </section>
+          )}
+          {showTimeline && (
+            <section className="incident-panel">
+              <div className="row">
+                <h2>
+                  {showGitHub ? "Deployment history" : "Incident timeline"}
+                </h2>
+                <button disabled={busy} onClick={() => work(refresh)}>
+                  Refresh
+                </button>
+              </div>
+              {renderEvents(
+                showGitHub
+                  ? data.events.filter((e) => e.kind === "deployment")
+                  : data.events,
+              )}
+            </section>
+          )}
         </>
       )}
     </section>

@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
-COPY frontend/index.html frontend/postcss.config.cjs frontend/vite.config.mjs ./
+COPY frontend/index.html frontend/postcss.config.cjs frontend/vite.config.mjs frontend/tsconfig.json ./
 COPY frontend/src ./src
 RUN npm run build
 

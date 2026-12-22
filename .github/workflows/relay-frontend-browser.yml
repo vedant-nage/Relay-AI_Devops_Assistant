@@ -1,0 +1,51 @@
+name: Relay frontend browser verification
+
+on:
+  push:
+    branches: [relay-frontend-verification]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AI_PROVIDER: 'off'
+      AWS_EC2_METADATA_DISABLED: 'true'
+      BACKGROUND_MONITORING: 'false'
+      APP_HEALTH_BACKGROUND: 'false'
+      INCIDENT_EMAIL_ALERTS: 'false'
+      BACKUP_SCHEDULE_ENABLED: 'false'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked application dependencies
+        run: |
+          npm --prefix backend ci --no-audit --no-fund
+          npm --prefix frontend ci --no-audit --no-fund
+      - name: Regression checks and production build
+        run: |
+          node scripts/ci/scan-secrets.cjs
+          npm --prefix frontend test
+          npm --prefix frontend run build
+      - name: Browser smoke against disposable backend
+        run: |
+          npm install --prefix "$RUNNER_TEMP/relay-browser" --no-save --no-package-lock --no-audit --no-fund playwright@1.62.1
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -n "$chrome"
+          RELAY_PLAYWRIGHT_MODULE="$RUNNER_TEMP/relay-browser/node_modules/playwright" RELAY_CHROMIUM_PATH="$chrome" node frontend/scripts/browser-smoke.cjs

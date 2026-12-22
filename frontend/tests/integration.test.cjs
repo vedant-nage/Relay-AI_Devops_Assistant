@@ -1,0 +1,240 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const Module = require("node:module");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const { StaticRouter } = require("react-router-dom/server");
+const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+const { buildSync } = require("esbuild");
+const source = buildSync({
+  stdin: {
+    contents: `
+      export * from "./src/navigation";
+      export * from "./src/api";
+      export {authSchema, default as Auth} from "./src/public/Auth";
+      export {Landing, Header, Footer, ProductDemo} from "./src/public/Landing";
+      export {Overview} from "./src/Overview";
+      export {Onboarding} from "./src/Onboarding";
+    `,
+    resolveDir: path.resolve(__dirname, ".."),
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  platform: "node",
+  format: "cjs",
+  packages: "external",
+}).outputFiles[0].text;
+const modulePath = path.join(__dirname, "__relay-test-bundle.cjs");
+const compiled = new Module(modulePath, module);
+compiled.filename = modulePath;
+compiled.paths = module.paths;
+compiled._compile(source, modulePath);
+const {
+  pages,
+  pathFor,
+  pageFor,
+  allowedPage,
+  parseAccountLink,
+  validateApiPath,
+  authSchema,
+  Landing,
+  Header,
+  Footer,
+  Auth,
+  ProductDemo,
+  Overview,
+  Onboarding,
+} = compiled.exports;
+const h = React.createElement;
+const noop = () => {};
+function render(component, url = "/") {
+  return renderToStaticMarkup(h(StaticRouter, { location: url }, component));
+}
+
+test("dashboard routes round-trip and role gates preserve owner-only operations", () => {
+  for (const [, label] of pages) assert.equal(pageFor(pathFor(label)), label);
+  for (const page of [
+    "Applications",
+    "Incidents",
+    "Deployments",
+    "Approvals",
+    "Onboarding",
+  ]) {
+    assert.equal(allowedPage(page, true, "viewer", false), false);
+    assert.equal(allowedPage(page, true, "analyst", false), false);
+    assert.equal(allowedPage(page, false, "owner", false), true);
+  }
+  assert.equal(allowedPage("AI Assistant", true, "viewer", false), false);
+  assert.equal(allowedPage("AI Assistant", true, "analyst", false), true);
+  assert.equal(allowedPage("Incidents", false, "owner", true), false);
+});
+test("email tokens use the original route format and reject malformed fragments", () => {
+  const fixture = "a".repeat(64);
+  assert.deepEqual(parseAccountLink("#verify=" + fixture), {
+    action: "verify",
+    token: fixture,
+  });
+  assert.deepEqual(parseAccountLink("#reset=" + fixture), {
+    action: "reset",
+    token: fixture,
+  });
+  for (const hash of [
+    "#/reset",
+    "#/login",
+    "#verify=x",
+    "#reset=" + fixture + "&x=1",
+  ])
+    assert.equal(parseAccountLink(hash), null);
+});
+test("API client rejects non-API routes and permits existing endpoint query strings", () => {
+  for (const value of [
+    "",
+    "/api/state",
+    "//example.test",
+    "https://example.test",
+    "../outside",
+    "%2e%2e/outside",
+    "state#token",
+    "\\\\example.test",
+  ])
+    assert.throws(() => validateApiPath(value), /Invalid API route/);
+  for (const value of [
+    "state",
+    "auth/login",
+    "metrics/abc?resource=container&minutes=60",
+    "incidents/abc/github",
+    "actions/abc",
+  ])
+    assert.doesNotThrow(() => validateApiPath(value));
+});
+test("auth validation preserves required invite and matching password controls", () => {
+  const account = {
+    email: "fixture@example.test",
+    password: "fixture-password-123",
+  };
+  assert.ok(authSchema("login", false).safeParse(account).success);
+  assert.equal(authSchema("register", true).safeParse(account).success, false);
+  assert.ok(
+    authSchema("register", true).safeParse({
+      ...account,
+      invite: "fixture-invite",
+    }).success,
+  );
+  assert.equal(
+    authSchema("reset", false).safeParse({
+      password: account.password,
+      confirmPassword: "mismatch",
+    }).success,
+    false,
+  );
+  assert.ok(
+    authSchema("verify", false).safeParse({
+      password: account.password,
+      confirmPassword: account.password,
+    }).success,
+  );
+  assert.ok(
+    authSchema("forgot", false).safeParse({ email: account.email }).success,
+  );
+});
+test("landing and auth render product preview, actual auth links, and tokenless recovery guidance", () => {
+  const html = render(
+    h(
+      React.Fragment,
+      null,
+      h(Header, { theme: "light", onTheme: noop }),
+      h(Landing),
+      h(Footer),
+    ),
+  );
+  assert.match(html, /Know what broke/);
+  assert.match(html, /Sample data/);
+  assert.match(html, /href="\/register"/);
+  assert.match(html, /href="\/login"/);
+  assert.match(render(h(ProductDemo)), /No infrastructure is connected/);
+  const auth = render(
+    h(Auth, {
+      mode: "register",
+      session: { invite: true, demo: true, emailEnabled: true },
+      accountLink: null,
+      notice: "",
+      onLogin: noop,
+      onNotice: noop,
+      onAccountLinkDone: noop,
+    }),
+    "/register",
+  );
+  assert.match(auth, /Invitation code/);
+  assert.match(auth, /Create account/);
+  assert.doesNotMatch(auth, /Simulate email verification/);
+  const reset = render(
+    h(Auth, {
+      mode: "reset",
+      session: {},
+      accountLink: null,
+      notice: "",
+      onLogin: noop,
+      onNotice: noop,
+      onAccountLinkDone: noop,
+    }),
+    "/reset",
+  );
+  assert.match(
+    reset,
+    /Open the verification or password reset link from your email/,
+  );
+  assert.match(
+    render(h(Onboarding, { onConnect: noop, onTeam: noop, onSkip: noop })),
+    /personal workspace/,
+  );
+});
+test("overview renders actual inventory and empty/partial states, not mock production rows", () => {
+  global.location = { search: "" };
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const props = {
+    links: [],
+    rows: [],
+    online: [],
+    problems: [],
+    snap: {},
+    api: async () => {
+      throw Error("SSR must not fetch");
+    },
+    user: { id: "fixture" },
+    sharedWorkspace: false,
+    onConnect: noop,
+    onTeam: noop,
+    onInfrastructure: noop,
+    onMonitor: noop,
+  };
+  const view = (p) =>
+    renderToStaticMarkup(
+      h(QueryClientProvider, { client: queryClient }, h(Overview, p)),
+    );
+  assert.match(view(props), /No infrastructure connected/);
+  const link = { _id: "fixture-link", name: "Fixture Docker", kind: "Docker" };
+  const resource = {
+    id: "r1",
+    name: "fixture-api",
+    type: "Container",
+    state: "running",
+    l: link,
+  };
+  const populated = view({
+    ...props,
+    links: [link],
+    online: [link],
+    rows: [resource],
+  });
+  assert.match(populated, /fixture-api/);
+  assert.match(populated, /Fixture Docker/);
+  assert.doesNotMatch(populated, /Payment service/);
+  const unavailable = view({ ...props, links: [link] });
+  assert.match(unavailable, /Some connections unavailable/);
+  queryClient.clear();
+  delete global.location;
+});

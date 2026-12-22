@@ -1,0 +1,227 @@
+const assert = require("node:assert/strict");
+const { chromium } = require(
+  process.env.RELAY_PLAYWRIGHT_MODULE || "playwright",
+);
+const { createApp } = require("../../backend/src/app");
+const { once } = require("node:events");
+(async () => {
+  const adapter = () => ({
+    async inventory() {
+      return [
+        {
+          id: "r1",
+          name: "fixture-api",
+          type: "Container",
+          state: "running",
+          health: "healthy",
+          detail: "Ready",
+          issue: false,
+        },
+        {
+          id: "r2",
+          name: "fixture-worker",
+          type: "Container",
+          state: "restarting",
+          health: "failed",
+          detail: "Restarting",
+          issue: true,
+        },
+      ];
+    },
+    async metric() {
+      return {
+        at: Date.now(),
+        cpu: 22,
+        memory: 128,
+        networkIn: 100,
+        networkOut: 100,
+      };
+    },
+    async inspect() {
+      return {
+        steps: ["check"],
+        evidence: "OOMKilled",
+        findings: [{ title: "Memory pressure" }],
+        signal: "restart",
+      };
+    },
+    async group() {
+      return [];
+    },
+    async extra() {
+      return [];
+    },
+    async logAnalysis() {
+      return { findings: [], status: "no-signal" };
+    },
+  });
+  const app = await createApp(
+    {
+      MEMORY: "true",
+      AI_PROVIDER: "off",
+      DEMO: "true",
+      BACKGROUND_MONITORING: "false",
+      APP_HEALTH_BACKGROUND: "false",
+      INCIDENT_EMAIL_ALERTS: "false",
+      BACKUP_SCHEDULE_ENABLED: "false",
+    },
+    adapter,
+    () => {
+      throw Error("no external AI");
+    },
+    undefined,
+    { probe: async () => ({ ok: true, status: 200, latency: 12 }) },
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port;
+  let browser;
+  try {
+    browser = await chromium.launch({
+      ...(process.env.RELAY_CHROMIUM_PATH
+        ? { executablePath: process.env.RELAY_CHROMIUM_PATH }
+        : {}),
+      headless: true,
+      args: ["--no-sandbox"],
+    });
+  } catch (error) {
+    await new Promise((r) => server.close(r));
+    await app.locals.close();
+    throw error;
+  }
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    colorScheme: "light",
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const check = async (path, data, method = "POST") => {
+    const res = await context.request.fetch(base + "/api/" + path, {
+      method,
+      headers: { "X-Copilot": "web", "Content-Type": "application/json" },
+      data,
+    });
+    assert.ok(res.ok(), path + ": " + res.status() + " " + (await res.text()));
+    return res.json();
+  };
+  try {
+    await page.goto(base);
+    await page
+      .getByRole("heading", { name: "Know what broke. Know what to do." })
+      .waitFor();
+    await page.screenshot({
+      path: require("node:os").tmpdir() + "/relay-landing-light.png",
+      fullPage: false,
+    });
+    await page.getByRole("button", { name: "Change theme" }).click();
+    await page.getByRole("button", { name: "Dark", exact: true }).click();
+    await page.screenshot({
+      path: require("node:os").tmpdir() + "/relay-landing-dark.png",
+      fullPage: false,
+    });
+    assert.ok(
+      await page
+        .locator("html")
+        .evaluate((el) => el.classList.contains("dark")),
+    );
+    await page
+      .getByRole("link", { name: "Get started", exact: true })
+      .first()
+      .click();
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill("fixture-owner@example.test");
+    await page.locator("input[name=password]").fill("fixture-password-123");
+    await page
+      .getByRole("button", { name: "Create account", exact: true })
+      .click();
+    await page
+      .getByRole("heading", { name: "Set up your workspace" })
+      .waitFor();
+    await page.getByRole("button", { name: "Skip for now" }).click();
+    await page
+      .getByRole("heading", { name: "No infrastructure connected" })
+      .waitFor();
+    await check("links", {
+      kind: "Docker",
+      name: "Fixture Docker",
+      credentials: { token: "test-fixture" },
+      writable: false,
+    });
+    await page.getByTitle("Refresh", { exact: true }).click();
+    await page.getByText("fixture-api", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Resource CPU usage" }).waitFor();
+    await page.screenshot({
+      path: require("node:os").tmpdir() + "/relay-dashboard-dark.png",
+      fullPage: false,
+    });
+    await page.getByLabel("Color theme").selectOption("light");
+    await page.screenshot({
+      path: require("node:os").tmpdir() + "/relay-dashboard-light.png",
+      fullPage: false,
+    });
+    for (const name of [
+      "Infrastructure",
+      "Applications",
+      "Deployments",
+      "Incidents",
+      "Integrations",
+      "Team",
+      "Settings",
+      "Monitoring",
+      "Docker",
+      "Kubernetes",
+      "Activity",
+      "Approvals",
+      "Notifications",
+      "AI Assistant",
+    ]) {
+      await page
+        .locator("aside")
+        .getByRole("button", { name, exact: true })
+        .click();
+      await page
+        .getByRole("heading", { name, exact: true, level: 1 })
+        .waitFor();
+    }
+    await page.getByText("Local checks · AI off", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "Know what broke. Know what to do." })
+      .waitFor();
+    // real login round trip + mobile theme/persistence.
+    await page
+      .getByRole("link", { name: "Sign in", exact: true })
+      .first()
+      .click();
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill("fixture-owner@example.test");
+    await page.locator("input[name=password]").fill("fixture-password-123");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByText("fixture-api", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: require("node:os").tmpdir() + "/relay-dashboard-mobile.png",
+      fullPage: false,
+    });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      ),
+      "mobile overflow",
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      "Browser smoke passed: public landing, themes, registration/onboarding, real session/authenticated APIs, 14 dashboard routes, sign-out/login, and mobile layout.",
+    );
+  } finally {
+    await browser.close();
+    await new Promise((r) => server.close(r));
+    await app.locals.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

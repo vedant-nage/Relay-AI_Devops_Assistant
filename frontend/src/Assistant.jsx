@@ -66,7 +66,7 @@ export default function Assistant({
         operation,
         status: operation.includes("unavailable") ? "Unavailable" : "Completed",
       })) || [];
-  const model = usage.provider !== "off";
+  const model = Boolean(usage.provider && usage.provider !== "off");
   const suggestions = {
     Docker: [
       "Show running containers",
@@ -159,7 +159,16 @@ export default function Assistant({
               <div className="bubble">{c.message}</div>
               <div className="response">
                 <div className="row">
-                  <strong>{c.model ? "Relay · " + c.model : "Relay"}</strong>
+                  <strong>
+                    {c.model ? "Relay · " + c.model : "Relay · Local checks"}
+                  </strong>
+                  {c.steps?.some((step) =>
+                    step.includes("AI routing unavailable"),
+                  ) && (
+                    <span className="pill role-pill">
+                      AI unavailable · local fallback
+                    </span>
+                  )}
                   <time>
                     {new Date(c.time).toLocaleTimeString([], {
                       hour: "2-digit",

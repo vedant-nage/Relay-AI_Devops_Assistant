@@ -4,6 +4,26 @@ import Incidents from "./Incidents";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  HashRouter,
+  useLocation,
+  useNavigate,
+  Navigate,
+} from "react-router-dom";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { api, workspaceSelection } from "./api";
+import { useRelayTheme } from "./theme";
+import { Header, Footer, Landing, ProductDemo } from "./public/Landing";
+import Auth from "./public/Auth";
+import { allowedPage, pageFor, pathFor, parseAccountLink } from "./navigation";
+import { Overview } from "./Overview";
+import { Onboarding } from "./Onboarding";
+import { Globe, GitBranch, Users } from "lucide-react";
+import {
   LayoutGrid,
   MessageSquareText,
   Cable,
@@ -38,66 +58,30 @@ import {
 import "@fontsource-variable/inter";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./style.css";
-const workspaceSelection = () =>
-  new URLSearchParams(location.search).get("workspace") || "";
+import "./public/public.css";
 function switchWorkspace(id) {
   const url = new URL(location.href);
   if (id) url.searchParams.set("workspace", id);
   else url.searchParams.delete("workspace");
+  url.hash = "#/app/overview";
   location.assign(url);
 }
-async function api(path, data, method) {
-  if (window.relayPreview) return window.relayPreview(path, data, method);
-  try {
-    const res = await fetch("/api/" + path, {
-      signal: AbortSignal.timeout(90000),
-      method: method || (data ? "POST" : "GET"),
-      headers: {
-        "X-Copilot": "web",
-        "Content-Type": "application/json",
-        ...(workspaceSelection()
-          ? { "X-Relay-Workspace": workspaceSelection() }
-          : {}),
-      },
-      body: data ? JSON.stringify(data) : undefined,
-    });
-    const result = await res.json();
-    if (!res.ok) {
-      if (res.status === 401 && path.indexOf("/login") < 0) location.reload();
-      throw Error(result.error || "Try again in a moment.");
-    }
-    return result;
-  } catch (error) {
-    if (error.name === "TimeoutError" || error.name === "AbortError")
-      throw Error("Request timed out. Refresh state before retrying a change.");
-    throw error;
-  }
-}
 const names = [
-  "Overview",
-  "AI Assistant",
-  "Monitoring",
-  "Incidents",
-  "Docker",
-  "Kubernetes",
-  "Connections",
-  "Approvals",
-  "Activity",
-  "Notifications",
-  "Settings",
-];
-const icons = [
-  LayoutGrid,
-  MessageSquareText,
-  Activity,
-  Clock,
-  Container,
-  Boxes,
-  Cable,
-  ListChecks,
-  History,
-  Bell,
-  Settings2,
+  ["Overview", LayoutGrid],
+  ["Applications", Globe],
+  ["Infrastructure", Server],
+  ["Monitoring", Activity],
+  ["Incidents", Clock],
+  ["Deployments", GitBranch],
+  ["AI Assistant", MessageSquareText],
+  ["Docker", Container],
+  ["Kubernetes", Boxes],
+  ["Integrations", Cable],
+  ["Approvals", ListChecks],
+  ["Activity", History],
+  ["Notifications", Bell],
+  ["Team", Users],
+  ["Settings", Settings2],
 ];
 const clock = (n) =>
   new Date(n).toLocaleTimeString("en-GB", {
@@ -129,291 +113,6 @@ function Badge({ kind }) {
     <span className={"badge " + kind}>
       <Icon size={21} />
     </span>
-  );
-}
-function Network() {
-  return (
-    <svg viewBox="0 0 440 280" className="network" aria-hidden="true">
-      <defs>
-        <pattern id="grid" width="44" height="24" patternUnits="userSpaceOnUse">
-          <path
-            d="M0 12L22 0 44 12 22 24Z"
-            stroke="#b6e8ce"
-            strokeOpacity=".12"
-            fill="none"
-          />
-        </pattern>
-      </defs>
-      <rect width="440" height="280" fill="url(#grid)" />
-      <g stroke="#9df4c9" fill="none" strokeWidth="1.5">
-        <path d="M0 156l88-48 132 72 132-72 88 48M220 180v96m-132-168V48m264 60V48" />
-        <circle cx="220" cy="252" r="5" fill="#a0ffce" />
-      </g>
-      {[
-        [88, 96, 0],
-        [352, 96, 0],
-        [220, 176, 1],
-      ].map(([x, y, b]) => (
-        <g
-          key={x}
-          transform={
-            "translate(" + x + " " + y + ") scale(" + (b ? 1.5 : 1) + ")"
-          }
-        >
-          {[0, -16, -32].map((d, i) => (
-            <g
-              key={i}
-              transform={"translate(0 " + d + ")"}
-              stroke="#97e5bd"
-              strokeLinejoin="round"
-            >
-              <path d="M-46 0L0 25 46 0v13L0 38l-46-25Z" fill="#153d37" />
-              <path d="M0 25v13l46-25V0Z" fill="#245549" />
-              <path
-                d="M-46 0L0-25 46 0 0 25Z"
-                fill={i === 2 && b ? "#a3f5cb" : "#2a6251"}
-              />
-              <path d="M-38 9l8 4" strokeWidth="3" />
-            </g>
-          ))}
-        </g>
-      ))}
-    </svg>
-  );
-}
-function Login({
-  session,
-  onLogin,
-  accountLink,
-  onAccountLinkDone,
-  initialNotice,
-}) {
-  const [mode, set] = state(accountLink?.action || "login"),
-    [err, error] = state(""),
-    [notice, setNotice] = state(initialNotice || ""),
-    [busy, wait] = state(false);
-  const linkMode = mode === "reset" || mode === "verify";
-  const requestMode = mode === "forgot" || mode === "resend";
-  function switchMode(next) {
-    set(next);
-    error("");
-    setNotice("");
-  }
-  async function submit(action, data) {
-    wait(true);
-    error("");
-    try {
-      const route =
-        {
-          forgot: "forgot-password",
-          resend: "resend-verification",
-          reset: "reset-password",
-          verify: "verify-email",
-        }[action] || action;
-      if (linkMode) data.token = accountLink?.token;
-      const result = await api("auth/" + route, data);
-      if (result.pending || result.message) {
-        if (linkMode) onAccountLinkDone();
-        if (linkMode || result.pending) set("login");
-        setNotice(result.message);
-      } else onLogin(result);
-    } catch (e) {
-      error(e.message);
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="login">
-      <div className="pitch">
-        <Mark />
-        <div>
-          <small>INFRASTRUCTURE OPERATIONS</small>
-          <h1>
-            One place to ask
-            <br />
-            what went wrong.
-          </h1>
-          <p>
-            Follow the evidence across your containers, clusters and cloud.
-            Review every change before it runs.
-          </p>
-        </div>
-        <Network />
-        <div className="row">
-          Docker <i /> Kubernetes <i /> AWS
-        </div>
-      </div>
-      <main>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(mode, Object.fromEntries(new FormData(e.target)));
-          }}
-        >
-          <div className="onlymobile">
-            <Mark />
-          </div>
-          <h1>
-            {
-              {
-                login: "Welcome back",
-                register: "Create your workspace",
-                forgot: "Reset your password",
-                resend: "Verify your email",
-                reset: "Choose a new password",
-                verify: "Complete your account verification",
-              }[mode]
-            }
-          </h1>
-          <p>
-            {
-              {
-                login: "Sign in to your infrastructure workspace.",
-                register: "Start by connecting one environment.",
-                forgot:
-                  "We’ll send a reset link to your verified account email.",
-                resend: "Request a new verification link.",
-                reset: "Choose a password for your Relay account.",
-                verify:
-                  "Choose your password to confirm ownership of this email.",
-              }[mode]
-            }
-          </p>
-          {!linkMode && (
-            <label>
-              Email
-              <input
-                key={mode + "email"}
-                type="email"
-                required
-                name="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-              />
-            </label>
-          )}
-          {!requestMode && (
-            <label>
-              {linkMode ? "New password" : "Password"}
-              <input
-                key={mode + "password"}
-                name="password"
-                type="password"
-                minLength="10"
-                maxLength="256"
-                required
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                placeholder="At least 10 characters"
-              />
-            </label>
-          )}
-          {linkMode && (
-            <label>
-              Confirm new password
-              <input
-                name="confirmPassword"
-                type="password"
-                minLength="10"
-                maxLength="256"
-                required
-                autoComplete="new-password"
-              />
-            </label>
-          )}
-          {mode === "verify" && (
-            <label>
-              Existing password (only if you previously used this workspace)
-              <input
-                name="currentPassword"
-                type="password"
-                autoComplete="current-password"
-                maxLength="256"
-              />
-            </label>
-          )}
-          {session.invite && mode === "register" && (
-            <label>
-              Invitation code
-              <input name="invite" required />
-            </label>
-          )}
-          {requestMode && !session.emailEnabled && (
-            <p className="err">
-              Email delivery is not configured on this server.
-            </p>
-          )}
-          <button
-            disabled={busy || (requestMode && !session.emailEnabled)}
-            className="primary"
-          >
-            {
-              {
-                login: "Sign in",
-                register: "Create account",
-                forgot: "Send reset link",
-                resend: "Send verification link",
-                reset: "Update password",
-                verify: "Verify and set password",
-              }[mode]
-            }{" "}
-            <ArrowRight />
-          </button>
-          {session.demo && mode === "login" && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => submit("demo", {})}
-            >
-              Explore demo workspace
-            </button>
-          )}
-          {notice && <p role="status">{notice}</p>}
-          {err && (
-            <div role="alert" className="err">
-              {err}
-            </div>
-          )}
-          {mode === "login" ? (
-            <>
-              <button
-                type="button"
-                className="plain"
-                onClick={() => switchMode("forgot")}
-              >
-                Forgot password?
-              </button>
-              {session.emailEnabled && (
-                <button
-                  type="button"
-                  className="plain"
-                  onClick={() => switchMode("resend")}
-                >
-                  Resend verification email
-                </button>
-              )}
-              <button
-                className="plain"
-                type="button"
-                onClick={() => switchMode("register")}
-              >
-                New here? Create an account
-              </button>
-            </>
-          ) : (
-            <button
-              className="plain"
-              type="button"
-              onClick={() => switchMode("login")}
-            >
-              Back to sign in
-            </button>
-          )}
-        </form>
-      </main>
-    </div>
   );
 }
 const fields = {
@@ -861,7 +560,7 @@ function TeamSettings({ user, team, reload }) {
   }
   return (
     <div className="panel">
-      <h2>Team access</h2>
+      <h2>Personal workspace sharing</h2>
       <p>
         Share your Relay account ID with a trusted workspace owner to receive
         team access.
@@ -929,7 +628,17 @@ function TeamSettings({ user, team, reload }) {
   );
 }
 
-function Desk({ user, onPasswordChanged, onProfileUpdated }) {
+function Desk({
+  user,
+  onPasswordChanged,
+  onProfileUpdated,
+  theme,
+  setTheme,
+  onLogout,
+}) {
+  const location = useLocation(),
+    navigate = useNavigate();
+  const queryCache = useQueryClient();
   const [team, setTeam] = state({ members: [], shared: [] });
   const selectedWorkspace = workspaceSelection();
   const sharedWorkspace = !!selectedWorkspace && selectedWorkspace !== user.id;
@@ -945,7 +654,6 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
       notifications: [],
       usage: {},
     }),
-    [page, go] = state("Overview"),
     [selected, pick] = state(""),
     [snap, update] = state({}),
     [error, fail] = state(""),
@@ -967,6 +675,19 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     notifications = [],
     notificationEnabled,
   } = data;
+  const requestedPage = pageFor(location.pathname);
+  const page = allowedPage(
+    requestedPage,
+    sharedWorkspace,
+    data.workspaceRole,
+    user.demo,
+  )
+    ? requestedPage
+    : "Overview";
+  effect(() => {
+    if (!loading && requestedPage !== page)
+      navigate(pathFor(page), { replace: true });
+  }, [loading, requestedPage, page, navigate]);
   const [thread, setThread] = state("main");
   const link = links.find((l) => l._id === selected) || links[0];
   async function refresh(full = true) {
@@ -985,6 +706,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           usage: {},
         });
         update({});
+        queryCache.removeQueries({ queryKey: ["overview-metrics"] });
       }
       throw error;
     }
@@ -1000,7 +722,11 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           }
         }),
       );
-      if (seq === epoch.current) update(Object.fromEntries(pairs));
+      if (seq === epoch.current) {
+        update(Object.fromEntries(pairs));
+        if (page === "Overview")
+          void queryCache.invalidateQueries({ queryKey: ["overview-metrics"] });
+      }
     }
     load(false);
   }
@@ -1033,7 +759,8 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
         refresh(
           [
             "Overview",
-            "Connections",
+            "Integrations",
+            "Infrastructure",
             "Monitoring",
             "Docker",
             "Kubernetes",
@@ -1045,7 +772,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
   function nav(p) {
     if (p === "Monitoring") setInitial(null);
     trace(null);
-    go(p);
+    navigate(pathFor(p));
     toggle(false);
     fail("");
     notify("");
@@ -1103,6 +830,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     );
   }
   function review(a, decision) {
+    if (sharedWorkspace) return;
     work(async () => {
       const result = await runWithTrace("actions/" + a._id, { decision });
       notify(result.text);
@@ -1239,20 +967,14 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           </select>
         )}
         <small>WORKSPACE</small>
-        {names.map((p, i) => {
-          if (
-            sharedWorkspace &&
-            (p === "Approvals" ||
-              p === "Incidents" ||
-              (p === "AI Assistant" && data.workspaceRole !== "analyst"))
-          )
+        {names.map(([p, Icon]) => {
+          if (!allowedPage(p, sharedWorkspace, data.workspaceRole, user.demo))
             return null;
-          if (user.demo && p === "Incidents") return null;
-          const Icon = icons[i];
           return (
             <button
               key={p}
               className={page === p ? "chosen" : ""}
+              aria-current={page === p ? "page" : undefined}
               onClick={() => nav(p)}
             >
               <Icon />
@@ -1268,7 +990,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
           <button
             key={l._id}
             onClick={() => {
-              nav("Overview");
+              nav("Infrastructure");
               filterBy(l._id);
               pick(l._id);
             }}
@@ -1295,8 +1017,13 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
         </div>
         <button
           onClick={async () => {
-            await api("logout", {});
-            location.reload();
+            try {
+              await api("logout", {});
+              if (window.relayPreview) window.location.reload();
+              else onLogout();
+            } catch (e) {
+              fail(e.message);
+            }
           }}
         >
           <LogOut />
@@ -1309,14 +1036,35 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
       </aside>
       <main>
         <header>
-          <button className="onlymobile" onClick={() => toggle(true)}>
+          <button
+            className="onlymobile"
+            aria-label="Open navigation"
+            onClick={() => toggle(true)}
+          >
             <Menu />
           </button>
-          <span>Workspace</span>
+          <span>
+            {sharedWorkspace ? "Shared workspace" : "Personal workspace"}
+          </span>
           <ChevronRight />
           {page}
           <div className="grow" />
           {user.demo && <span className="pill demo">Demo data</span>}
+          {sharedWorkspace && (
+            <span className="pill role-pill">
+              {data.workspaceRole || "Shared"}
+            </span>
+          )}
+          <select
+            aria-label="Color theme"
+            value={theme}
+            onChange={(e) => setTheme(e.target.value)}
+            className="theme-select"
+          >
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+            <option value="system">System</option>
+          </select>
           <button
             className="plain"
             disabled={busy}
@@ -1328,7 +1076,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
         </header>
         <div className="content">
           <div className="row between top">
-            <h1>{page === "Overview" ? "Infrastructure" : page}</h1>
+            <h1>{page}</h1>
             {page === "Overview" &&
               (!sharedWorkspace || data.workspaceRole === "analyst") && (
                 <button className="primary" onClick={() => nav("AI Assistant")}>
@@ -1336,7 +1084,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                   Ask assistant
                 </button>
               )}
-            {page === "Connections" && add}
+            {page === "Integrations" && add}
           </div>
           {error && !edit && (
             <p className="err" role="alert">
@@ -1348,7 +1096,40 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
             <p>Loading workspace…</p>
           ) : (
             <>
-              {page === "Incidents" && <Incidents {...{ links, api }} />}
+              {["Incidents", "Applications", "Deployments"].includes(page) && (
+                <Incidents key={page} {...{ links, api }} view={page} />
+              )}
+              {page === "Onboarding" && (
+                <Onboarding
+                  onConnect={() => connect()}
+                  onTeam={() => nav("Team")}
+                  onSkip={() => nav("Overview")}
+                />
+              )}
+              {page === "Overview" && (
+                <Overview
+                  {...{
+                    links,
+                    rows,
+                    problems,
+                    online,
+                    snap,
+                    api,
+                    user,
+                    sharedWorkspace,
+                  }}
+                  onConnect={() => connect()}
+                  onTeam={() => nav("Team")}
+                  onInfrastructure={() => nav("Infrastructure")}
+                  onMonitor={(r) => {
+                    nav("Monitoring");
+                    setInitial({ link: r.l._id, id: r.id });
+                  }}
+                />
+              )}
+              {page === "Team" && !user.demo && (
+                <TeamSettings user={user} team={team} reload={reloadTeam} />
+              )}
               {page === "Monitoring" &&
                 (links.length ? (
                   <Monitoring {...{ links, snap, api, ask, initial }} />
@@ -1366,7 +1147,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                   }}
                 />
               )}
-              {page === "Overview" &&
+              {page === "Infrastructure" &&
                 (links.length ? (
                   <>
                     <div className="row subtitle">
@@ -1574,7 +1355,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                 ) : (
                   disconnected
                 ))}
-              {page === "Connections" &&
+              {page === "Integrations" &&
                 (links.length
                   ? links.map((l) => (
                       <div className="panel" key={l._id}>
@@ -1742,9 +1523,7 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
                   {!user.demo && (
                     <ChangePassword onChanged={onPasswordChanged} />
                   )}
-                  {!user.demo && !window.relayPreview && (
-                    <TeamSettings user={user} team={team} reload={reloadTeam} />
-                  )}
+
                   <div className="panel">
                     <h2>Model usage</h2>
                     <p>Model provider · {usage.provider}</p>
@@ -1790,51 +1569,145 @@ function Desk({ user, onPasswordChanged, onProfileUpdated }) {
     </div>
   );
 }
-function App() {
-  const [session, set] = state(null);
-  const [loginNotice, setLoginNotice] = state("");
-  const [accountLink, setAccountLink] = state(() => {
-    const match = location.hash.match(/^#(reset|verify)=([a-f0-9]{64})$/);
-    return match ? { action: match[1], token: match[2] } : null;
-  });
-  effect(() => {
-    if (accountLink)
-      history.replaceState(null, "", location.pathname + location.search);
-    api("session")
-      .then(set)
-      .catch(() => set({ failed: true }));
-  }, []);
-  if (!session) return null;
-  if (session.failed)
-    return (
-      <p>Unable to open the workspace. Check the application URL and reload.</p>
-    );
-  return session.user && !accountLink ? (
-    <Desk
-      user={session.user}
-      onProfileUpdated={(user) =>
-        set((prev) => (prev.user?.id === user.id ? { ...prev, user } : prev))
-      }
-      onPasswordChanged={(message) => {
-        setLoginNotice(message);
-        set((prev) => ({ ...prev, user: null }));
-      }}
-    />
-  ) : (
-    <Login
-      session={session}
-      initialNotice={loginNotice}
-      accountLink={accountLink}
-      onAccountLinkDone={() => {
-        setAccountLink(null);
-        set({ ...session, user: null });
-      }}
-      onLogin={(user) => {
-        setLoginNotice("");
-        setAccountLink(null);
-        set({ ...session, user });
-      }}
-    />
+const initialAccountLink = parseAccountLink(window.location.hash);
+if (initialAccountLink) {
+  // Read the email token once, then remove it from the URL before the router
+  // mounts. It stays in memory only, never in browser storage or route params.
+  window.history.replaceState(
+    null,
+    "",
+    window.location.pathname +
+      window.location.search +
+      "#/" +
+      initialAccountLink.action,
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+});
+function App() {
+  const [theme, setTheme] = useRelayTheme();
+  const [loginNotice, setLoginNotice] = state("");
+  const [accountLink, setAccountLink] = state(initialAccountLink);
+  const location = useLocation(),
+    navigate = useNavigate(),
+    cache = useQueryClient();
+  const sessionQuery = useQuery({
+    queryKey: ["session"],
+    queryFn: () => api("session"),
+    staleTime: Infinity,
+  });
+  const session = sessionQuery.data;
+  const path = location.pathname;
+  const authModes = [
+    "login",
+    "register",
+    "forgot",
+    "resend",
+    "reset",
+    "verify",
+  ];
+  const mode = path.slice(1);
+  function updateUser(user) {
+    cache.setQueryData(["session"], (prev) => ({ ...prev, user }));
+  }
+  function clearWorkspace() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("workspace")) {
+      url.searchParams.delete("workspace");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    cache.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
+  }
+  if (sessionQuery.isPending)
+    return (
+      <div className="app-loading" role="status">
+        Loading Relay…
+      </div>
+    );
+  if (sessionQuery.isError)
+    return (
+      <div className="app-loading" role="alert">
+        Unable to connect to Relay.{" "}
+        <button onClick={() => sessionQuery.refetch()}>Retry</button>
+      </div>
+    );
+  if (
+    accountLink &&
+    path !== "/" + accountLink.action &&
+    !authModes.includes(mode)
+  )
+    return <Navigate to={"/" + accountLink.action} replace />;
+  if (
+    session.user &&
+    !accountLink &&
+    (path === "/" || authModes.includes(mode))
+  )
+    return <Navigate to="/app/overview" replace />;
+  if (path.startsWith("/app") && !accountLink) {
+    if (!session.user) return <Navigate to="/login" replace />;
+    return (
+      <Desk
+        key={session.user.id || "preview"}
+        user={session.user}
+        theme={theme}
+        setTheme={setTheme}
+        onProfileUpdated={updateUser}
+        onPasswordChanged={(message) => {
+          clearWorkspace();
+          setLoginNotice(message);
+          updateUser(null);
+          navigate("/login", { replace: true });
+        }}
+        onLogout={() => {
+          clearWorkspace();
+          updateUser(null);
+          setLoginNotice("");
+          navigate("/", { replace: true });
+        }}
+      />
+    );
+  }
+  const auth = authModes.includes(mode);
+  return (
+    <div className="public-site">
+      <Header theme={theme} onTheme={setTheme} />
+      {auth ? (
+        <Auth
+          key={mode}
+          mode={mode}
+          session={session}
+          accountLink={accountLink}
+          notice={loginNotice}
+          onNotice={setLoginNotice}
+          onAccountLinkDone={() => {
+            setAccountLink(null);
+            clearWorkspace();
+            updateUser(null);
+          }}
+          onLogin={(user, registered) => {
+            clearWorkspace();
+            setLoginNotice("");
+            setAccountLink(null);
+            updateUser(user);
+            navigate(registered ? "/app/onboarding" : "/app/overview", {
+              replace: true,
+            });
+          }}
+        />
+      ) : path === "/demo" ? (
+        <ProductDemo />
+      ) : (
+        <Landing />
+      )}
+      <Footer />
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(
+  <QueryClientProvider client={queryClient}>
+    <HashRouter>
+      <App />
+    </HashRouter>
+  </QueryClientProvider>,
+);

@@ -53,6 +53,8 @@ jobs:
           find backend/src backend/scripts backend/connector backend/tests -name '*.js' -type f -print0 | xargs -0 -r -n 1 node --check
       - name: Backend unit and integration tests
         run: npm --prefix backend test
+      - name: Frontend regression tests
+        run: npm --prefix frontend test
       - name: Frontend production build
         run: npm --prefix frontend run build
       - name: Local runtime smoke check

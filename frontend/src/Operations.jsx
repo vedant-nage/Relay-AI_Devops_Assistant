@@ -36,10 +36,10 @@ const ranges = [
   [10080, "7 days"],
 ];
 const series = [
-  ["cpu", "CPU usage", "%", Cpu, "#09765d"],
-  ["memory", "Memory", "MiB", MemoryStick, "#5368bf"],
-  ["network", "Network traffic", "KiB/s", Network, "#a9631e"],
-  ["disk", "Disk I/O", "KiB/s", HardDrive, "#167fa1"],
+  ["cpu", "CPU usage", "%", Cpu, "#737373"],
+  ["memory", "Memory", "MiB", MemoryStick, "#8a8a8a"],
+  ["network", "Network traffic", "KiB/s", Network, "#929292"],
+  ["disk", "Disk I/O", "KiB/s", HardDrive, "#666666"],
 ];
 function Chart({ points, metric, minutes, source }) {
   const [key, title, unit, Icon, color] = metric;
