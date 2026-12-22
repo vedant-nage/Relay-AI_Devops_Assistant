@@ -49,7 +49,13 @@ function inspect(file, buffer) {
   if (!buffer.includes(0)) {
     const source = buffer.toString("utf8");
     for (const [label, pattern] of rules) {
-      if (pattern.test(source)) findings.push(label);
+      // Two exact historical documentation placeholders were confirmed
+      // illustrative, not credentials. Do not exempt other paths, values or
+      // token-format detections.
+      const candidate = label === "Nonempty credential environment assignment" && file === "README.md"
+        ? source.replace(/^[ \t]*(?:OPENAI_API_KEY[ \t]*=[ \t]*your_api_key|AWS_SECRET_ACCESS_KEY[ \t]*=[ \t]*your_secret_key)[ \t]*\r?$/gim, "")
+        : source;
+      if (pattern.test(candidate)) findings.push(label);
     }
   }
   return findings;

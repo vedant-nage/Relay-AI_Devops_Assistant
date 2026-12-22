@@ -34,3 +34,10 @@ test("blocks literal credential assignments and permits empty environment exampl
   assert.deepEqual(scan(".env.example", 'QDRANT_API_KEY=\nINVITE_CODE=""\n# SMTP_PASSWORD=placeholder'), []);
   assert.deepEqual(scan("compose.yml", "SMTP_PASSWORD=${SMTP_PASSWORD}"), []);
 });
+
+test("allows only two exact historical README examples, not actual values or other files", () => {
+  assert.deepEqual(scan("README.md", "OPENAI_API_KEY=your_api_key\nAWS_SECRET_ACCESS_KEY=your_secret_key"), []);
+  assert.deepEqual(scan("config.txt", "OPENAI_API_KEY=your_api_key"), ["Nonempty credential environment assignment"]);
+  assert.deepEqual(scan("README.md", "OPENAI_API_KEY=your_api_key_extra"), ["Nonempty credential environment assignment"]);
+  assert.deepEqual(scan("README.md", "OPENAI_API_KEY=your_api_key\nSMTP_PASSWORD=fixture-value"), ["Nonempty credential environment assignment"]);
+});
