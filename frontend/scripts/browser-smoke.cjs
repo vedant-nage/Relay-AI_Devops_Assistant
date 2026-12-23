@@ -4,6 +4,41 @@ const { chromium } = require(
 );
 const { createApp } = require("../../backend/src/app");
 const { once } = require("node:events");
+
+async function checkIncidentSearch(page) {
+  const search = page.getByLabel("Search past incidents");
+  const submit = page.getByRole("button", { name: "Search", exact: true });
+  const match = page.getByText("Fixture memory pressure", { exact: true });
+  const alert = page.locator(".incident-workspace [role=alert]");
+  const endpoint = "**/api/incidents/*/search";
+  await page.route(endpoint, (route) => {
+    if (route.request().postDataJSON().query === "network")
+      return route.fulfill({ status: 503, json: { error: "Search unavailable" } });
+    return route.fulfill({
+      json: {
+        source: "local",
+        matches: [{ id: "m1", label: "Fixture memory pressure", at: Date.now() }],
+      },
+    });
+  });
+  await search.fill("memory");
+  await submit.click();
+  await match.waitFor();
+
+  await search.fill("network");
+  await submit.click();
+  await alert.waitFor();
+  assert.equal(await alert.innerText(), "Search unavailable");
+  assert.equal(await match.count(), 0, "Failed search kept the previous match");
+  assert.equal(await page.getByText("Retrieval: local").count(), 0);
+
+  await search.fill("memory");
+  await submit.click();
+  await match.waitFor();
+  assert.equal(await alert.count(), 0);
+  await page.unroute(endpoint);
+}
+
 (async () => {
   const adapter = () => ({
     async inventory() {
@@ -184,6 +219,7 @@ const { once } = require("node:events");
       await page
         .getByRole("heading", { name, exact: true, level: 1 })
         .waitFor();
+      if (name === "Incidents") await checkIncidentSearch(page);
     }
     await page.getByText("Local checks · AI off", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
