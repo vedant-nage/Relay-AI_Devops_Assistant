@@ -32,7 +32,7 @@ async function createApp(
   const waitForRequests = require("./services/shutdown").trackRequests(app);
   configureProxyTrust(app, env);
   const limits = createRateLimits(env);
-  const mail = createEmail(env, emailTransport);
+  const mail = createEmail(env, emailTransport, integrations.emailFetch);
   const db = await database(env),
     root = db.scope("auth"),
     models = new Map();
@@ -56,6 +56,7 @@ async function createApp(
       db,
       env,
       mail.required,
+      integrations.probe,
     );
     backupScheduler =
       require("./storage/backup-scheduler").createBackupScheduler({ db, env });
@@ -162,6 +163,12 @@ async function createApp(
   require("./routes/incidents.routes").registerIncidentRoutes(
     app,
     env,
+    integrations,
+  );
+  require("./routes/websites.routes").registerWebsiteRoutes(
+    app,
+    env,
+    root,
     integrations,
   );
   registerAssistantRoutes(app);

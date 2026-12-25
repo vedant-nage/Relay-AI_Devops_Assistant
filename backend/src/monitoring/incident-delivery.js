@@ -22,7 +22,7 @@ function createIncidentDelivery({
     const space = db.scope(state.owner);
     for (const staged of state.outbox.slice(0, 20)) {
       // Verify the outbox still belongs to the selected tenant before copying it.
-      const current = await space.get("incident-state", state._id);
+      const current = await space.get(state.type, state._id);
       const entry = current?.outbox?.find((x) => x.id === staged.id);
       if (!entry) continue;
       try {
@@ -36,7 +36,7 @@ function createIncidentDelivery({
       }
       // Preserve new transitions from a concurrent observer.
       for (let i = 0; i < 5; i++) {
-        const current = await space.get("incident-state", state._id);
+        const current = await space.get(state.type, state._id);
         if (!current?.outbox?.some((x) => x.id === entry.id)) break;
         if (
           await space.update(current, {
@@ -77,12 +77,16 @@ function createIncidentDelivery({
     )
       return;
     const account = await db.scope("auth").get("account", claimed.accountKey);
-    const link = await space.get("link", claimed.linkId);
+    const website = claimed.targetType === "website-monitor";
+    const link = await space.get(
+      website ? "website-monitor" : "link",
+      claimed.linkId,
+    );
     if (
       account?.user?.id !== job.owner ||
       !account.emailVerifiedAt ||
       accountId(account.user.name) !== claimed.accountKey ||
-      link?.rev !== claimed.linkRev
+      (website ? link?.generation : link?.rev) !== claimed.linkRev
     ) {
       await space.update(claimed, {
         status: "cancelled",

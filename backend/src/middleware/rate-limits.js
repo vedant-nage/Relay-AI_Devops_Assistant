@@ -219,6 +219,9 @@ function createRateLimits(env = {}) {
       app.post("/api/explain/:id", aiAccount);
       app.post("/api/docker/pair", pairAccount);
       app.post("/api/links", connectionAccount);
+      app.post(["/api/websites", "/api/websites/:id/check"], connectionAccount);
+      app.patch("/api/websites/:id", connectionAccount);
+      app.delete("/api/websites/:id", connectionAccount);
       app.delete("/api/links/:id", connectionAccount);
       app.post("/api/actions/:id", actionAccount);
     },

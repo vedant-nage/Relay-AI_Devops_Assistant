@@ -62,6 +62,7 @@ const { once } = require("node:events");
       DEMO: "true",
       BACKGROUND_MONITORING: "false",
       APP_HEALTH_BACKGROUND: "false",
+      APP_HEALTH_HOSTS: "fixture.example.org",
       INCIDENT_EMAIL_ALERTS: "false",
       BACKUP_SCHEDULE_ENABLED: "false",
     },
@@ -143,6 +144,33 @@ const { once } = require("node:events");
     await page
       .getByRole("heading", { name: "No infrastructure connected" })
       .waitFor();
+    // A real authenticated website monitor works before any infrastructure exists.
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Applications", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Add application" }).click();
+    await page.getByLabel("Application name").fill("Fixture website");
+    await page
+      .getByLabel("Health URL")
+      .fill("https://fixture.example.org/health");
+    await page.getByRole("button", { name: "Save application" }).click();
+    await page.getByRole("heading", { name: "Fixture website" }).waitFor();
+    await page.getByRole("button", { name: "Check now" }).click();
+    await page.getByText("HTTP 200", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByLabel("Application name").fill("Renamed website");
+    await page.getByRole("button", { name: "Save application" }).click();
+    await page.getByRole("heading", { name: "Renamed website" }).waitFor();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    await page
+      .getByRole("heading", { name: "No public websites yet" })
+      .waitFor();
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Overview", exact: true })
+      .click();
     await check("links", {
       kind: "Docker",
       name: "Fixture Docker",
@@ -156,7 +184,67 @@ const { once } = require("node:events");
       path: require("node:os").tmpdir() + "/relay-dashboard-dark.png",
       fullPage: false,
     });
-    await page.getByLabel("Color theme").selectOption("light");
+    await page.getByRole("button", { name: "Choose workspace" }).click();
+    await page
+      .getByRole("button", { name: "My workspace", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "My workspace", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Choose workspace" })
+        .getAttribute("aria-expanded"),
+      "false",
+    );
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Team", exact: true })
+      .click();
+    const role = page.getByRole("button", { name: /^Role:/ });
+    await role.click();
+    await page.getByRole("button", { name: "Viewer", exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Viewer", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await role.getAttribute("aria-label"), "Role: Analyst");
+    await role.click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Analyst", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(await role.getAttribute("aria-expanded"), "false");
+    await page.getByRole("button", { name: "Color theme" }).click();
+    await page.getByRole("button", { name: "Light", exact: true }).click();
+    await role.click();
+    await page.getByRole("button", { name: "Viewer", exact: true }).click();
+    assert.equal(await role.getAttribute("aria-label"), "Role: Viewer");
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Overview", exact: true })
+      .click();
+    assert.equal(
+      await page
+        .locator("html")
+        .evaluate((el) => el.classList.contains("dark")),
+      false,
+    );
+    await page.getByRole("button", { name: "Close navigation" }).click();
+    assert.equal(await page.locator("#relay-sidebar").isVisible(), false);
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    assert.equal(await page.locator("#relay-sidebar").isVisible(), true);
     await page.screenshot({
       path: require("node:os").tmpdir() + "/relay-dashboard-light.png",
       fullPage: false,
@@ -203,6 +291,12 @@ const { once } = require("node:events");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByText("fixture-api", { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await page.getByRole("button", { name: "Close navigation" }).click();
+    assert.equal(await page.locator("#relay-sidebar").isVisible(), false);
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#relay-sidebar").isVisible(), false);
     await page.screenshot({
       path: require("node:os").tmpdir() + "/relay-dashboard-mobile.png",
       fullPage: false,
@@ -218,7 +312,11 @@ const { once } = require("node:events");
       "Browser smoke passed: public landing, themes, registration/onboarding, real session/authenticated APIs, 14 dashboard routes, sign-out/login, and mobile layout.",
     );
   } catch (error) {
-    console.error("Browser smoke failed at:", new URL(page.url()).hash, await page.locator("h1").allTextContents());
+    console.error(
+      "Browser smoke failed at:",
+      new URL(page.url()).hash,
+      await page.locator("h1").allTextContents(),
+    );
     throw error;
   } finally {
     await browser.close();

@@ -1,6 +1,10 @@
 import { Monitoring, Resources } from "./Operations";
 import Assistant from "./Assistant";
 import Incidents from "./Incidents";
+import Websites from "./Websites";
+import ThemeMenu from "./ThemeMenu";
+import WorkspaceMenu from "./WorkspaceMenu";
+import RoleMenu from "./RoleMenu";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -598,13 +602,7 @@ function TeamSettings({ user, team, reload }) {
             onChange={(e) => setLabel(e.target.value)}
           />
         </label>
-        <label>
-          Role
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="viewer">Viewer</option>
-            <option value="analyst">Analyst</option>
-          </select>
-        </label>
+        <RoleMenu value={role} onChange={setRole} disabled={busy} />
         <button className="primary" disabled={busy}>
           Grant / update access
         </button>
@@ -659,6 +657,10 @@ function Desk({
     [error, fail] = state(""),
     [busy, wait] = state(false),
     [menu, toggle] = state(false),
+    [collapsed, setCollapsed] = state(false),
+    [mobile, setMobile] = state(
+      () => window.matchMedia("(max-width: 990px)").matches,
+    ),
     [edit, modal] = state(null),
     [filter, filterBy] = state(""),
     [notice, notify] = state(""),
@@ -666,6 +668,29 @@ function Desk({
   const [initial, setInitial] = state(null),
     [live, trace] = state(null);
   const epoch = useRef(0);
+  const navTrigger = useRef(null);
+  const closeNav = useRef(null);
+  effect(() => {
+    const media = window.matchMedia("(max-width: 990px)");
+    const resized = () => {
+      setMobile(media.matches);
+      toggle(false);
+    };
+    media.addEventListener("change", resized);
+    return () => media.removeEventListener("change", resized);
+  }, []);
+  effect(() => {
+    if (!menu) return;
+    closeNav.current?.focus();
+    const key = (e) => {
+      if (e.key === "Escape") {
+        toggle(false);
+        navTrigger.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [menu]);
   const {
     links,
     chat,
@@ -925,10 +950,33 @@ function Desk({
     </div>
   );
   return (
-    <div className="shell">
-      {menu && <div className="cover" onClick={() => toggle(false)} />}
-      <aside className={menu ? "shown" : ""}>
-        <Mark />
+    <div className={"shell" + (collapsed ? " nav-collapsed" : "")}>
+      {menu && (
+        <div
+          className="cover"
+          onClick={() => {
+            toggle(false);
+            navTrigger.current?.focus();
+          }}
+        />
+      )}
+      <aside id="relay-sidebar" className={menu ? "shown" : ""}>
+        <div className="sidebar-top">
+          <Mark />
+          <button
+            ref={closeNav}
+            className="sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => {
+              if (window.matchMedia("(max-width: 990px)").matches)
+                toggle(false);
+              else setCollapsed(true);
+              navTrigger.current?.focus();
+            }}
+          >
+            <X />
+          </button>
+        </div>
         <div className="workspace">
           <div className="avatar">
             {user.demo
@@ -949,22 +997,11 @@ function Desk({
           </div>
         </div>
         {!user.demo && !window.relayPreview && (
-          <select
-            aria-label="Choose workspace"
+          <WorkspaceMenu
+            shared={team.shared}
             value={sharedWorkspace ? selectedWorkspace : ""}
-            onChange={(e) => switchWorkspace(e.target.value)}
-          >
-            <option value="">My workspace</option>
-            {sharedWorkspace &&
-              !team.shared.some((m) => m.owner === selectedWorkspace) && (
-                <option value={selectedWorkspace}>Shared workspace</option>
-              )}
-            {team.shared.map((m) => (
-              <option key={m.owner} value={m.owner}>
-                {m.label} · {m.role}
-              </option>
-            ))}
-          </select>
+            onChange={switchWorkspace}
+          />
         )}
         <small>WORKSPACE</small>
         {names.map(([p, Icon]) => {
@@ -1037,9 +1074,16 @@ function Desk({
       <main>
         <header>
           <button
-            className="onlymobile"
-            aria-label="Open navigation"
-            onClick={() => toggle(true)}
+            ref={navTrigger}
+            className="nav-toggle"
+            aria-label="Toggle navigation"
+            aria-controls="relay-sidebar"
+            aria-expanded={mobile ? menu : !collapsed}
+            onClick={() =>
+              window.matchMedia("(max-width: 990px)").matches
+                ? toggle(!menu)
+                : setCollapsed(!collapsed)
+            }
           >
             <Menu />
           </button>
@@ -1055,16 +1099,7 @@ function Desk({
               {data.workspaceRole || "Shared"}
             </span>
           )}
-          <select
-            aria-label="Color theme"
-            value={theme}
-            onChange={(e) => setTheme(e.target.value)}
-            className="theme-select"
-          >
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-            <option value="system">System</option>
-          </select>
+          <ThemeMenu theme={theme} onTheme={setTheme} />
           <button
             className="plain"
             disabled={busy}
@@ -1096,7 +1131,10 @@ function Desk({
             <p>Loading workspace…</p>
           ) : (
             <>
-              {["Incidents", "Applications", "Deployments"].includes(page) && (
+              {page === "Applications" && (
+                <Websites links={links} api={api} onConnect={() => connect()} />
+              )}
+              {["Incidents", "Deployments"].includes(page) && (
                 <Incidents key={page} {...{ links, api }} view={page} />
               )}
               {page === "Onboarding" && (
@@ -1120,6 +1158,7 @@ function Desk({
                   }}
                   onConnect={() => connect()}
                   onTeam={() => nav("Team")}
+                  onApplications={() => nav("Applications")}
                   onInfrastructure={() => nav("Infrastructure")}
                   onMonitor={(r) => {
                     nav("Monitoring");

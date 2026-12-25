@@ -12,9 +12,11 @@ async function checkIncidentEmail(env, transport) {
   if (
     !validEmail(name) ||
     (!transport &&
-      !["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"].every((k) => env[k]))
+      (env.MAIL_PROVIDER === "brevo"
+        ? !env.BREVO_API_KEY
+        : !["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"].every((k) => env[k])))
   )
-    throw Error("Missing SMTP configuration");
+    throw Error("Missing email configuration");
   const db = await database({ MEMORY: "true" });
   let mail, notifications;
   try {

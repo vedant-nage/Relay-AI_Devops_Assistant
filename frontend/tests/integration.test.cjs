@@ -16,6 +16,8 @@ const source = buildSync({
       export {Landing, Header, Footer, ProductDemo} from "./src/public/Landing";
       export {Overview} from "./src/Overview";
       export {Onboarding} from "./src/Onboarding";
+      export {workspaceOptions, default as WorkspaceMenu} from "./src/WorkspaceMenu";
+      export {default as RoleMenu} from "./src/RoleMenu";
     `,
     resolveDir: path.resolve(__dirname, ".."),
     loader: "ts",
@@ -46,6 +48,9 @@ const {
   ProductDemo,
   Overview,
   Onboarding,
+  workspaceOptions,
+  WorkspaceMenu,
+  RoleMenu,
 } = compiled.exports;
 const h = React.createElement;
 const noop = () => {};
@@ -169,6 +174,20 @@ test("landing and auth render product preview, actual auth links, and tokenless 
   assert.match(auth, /Invitation code/);
   assert.match(auth, /Create account/);
   assert.doesNotMatch(auth, /Simulate email verification/);
+  const forgot = render(
+    h(Auth, {
+      mode: "forgot",
+      session: { emailEnabled: true },
+      accountLink: null,
+      notice: "",
+      onLogin: noop,
+      onNotice: noop,
+      onAccountLinkDone: noop,
+    }),
+    "/forgot",
+  );
+  assert.match(forgot, /href="\/resend"/);
+  assert.match(forgot, /Resend verification email/);
   const reset = render(
     h(Auth, {
       mode: "reset",
@@ -237,4 +256,43 @@ test("overview renders actual inventory and empty/partial states, not mock produ
   assert.match(unavailable, /Some connections unavailable/);
   queryClient.clear();
   delete global.location;
+});
+
+test("workspace switcher preserves accessible personal/shared choices without native select", () => {
+  const shared = [{ owner: "team-a", label: "Team A", role: "viewer" }];
+  assert.deepEqual(workspaceOptions(shared, ""), [
+    { value: "", label: "My workspace" },
+    { value: "team-a", label: "Team A · viewer" },
+  ]);
+  assert.deepEqual(
+    workspaceOptions(shared, "pending-team").map((o) => o.value),
+    ["", "pending-team", "team-a"],
+  );
+  assert.deepEqual(
+    workspaceOptions(shared, "team-a").map((o) => o.value),
+    ["", "team-a"],
+  );
+  const html = render(
+    h(WorkspaceMenu, { shared, value: "team-a", onChange: noop }),
+  );
+  assert.match(html, /aria-label="Choose workspace"/);
+  assert.match(html, /Team A · viewer/);
+  assert.doesNotMatch(html, /<select/);
+});
+
+test("team role selector renders a neutral button, not a native select or submit", () => {
+  for (const [value, name] of [
+    ["viewer", "Viewer"],
+    ["analyst", "Analyst"],
+  ]) {
+    const html = render(h(RoleMenu, { value, onChange: noop }));
+    assert.match(html, new RegExp('aria-label="Role: ' + name + '"'));
+    assert.match(html, /type="button"/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /<select/);
+  }
+  assert.match(
+    render(h(RoleMenu, { value: "viewer", disabled: true, onChange: noop })),
+    /disabled=""/,
+  );
 });

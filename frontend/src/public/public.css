@@ -1616,3 +1616,10 @@ html {
     display: none;
   }
 }
+
+:where(.public-site) .invite-help {
+  color: hsl(var(--muted-foreground));
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.5;
+}

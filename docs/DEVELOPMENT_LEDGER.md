@@ -37,6 +37,7 @@ Planned → In progress → Implemented → Tested → Verified. Deferred items 
 | REL-018 | Unified incident timeline | Implemented bounded owner-only timeline; fixture-tested; live UI pending |
 | REL-019 | Application-level health monitoring | Implemented public HTTPS HEAD checks with SSRF controls; fixture-tested; live HTTPS/restart pending |
 | REL-008 | Docker and VPS onboarding | Planned |
+| REL-020 | Standalone public website monitoring and navigation fixes | Implemented locally; tests and deployment evidence below |
 
 ## Deferred
 | ID | Feature | Review trigger |
@@ -183,3 +184,32 @@ Feedback summary: developers described manually joining logs by request ID, shor
 - [Run 51158837451](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51158837451) passed on verification commit `34c9356e3012e014d7ab94b7a5fe45c76281aa86`: 204 tracked files scanned, 7 frontend regression tests, production build, real Chromium landing/theme/registration/onboarding/API access, 14 dashboard routes, sign-out/session invalidation/sign-in, no page errors and mobile overflow check. Only fixture infrastructure and the disposable memory store were used; live providers, production email delivery and production deployment were not tested. Vite reports a large JS chunk; code splitting remains follow-up work.
 - User explicitly elected to keep the repository public. Previous reachable-history audit passed; cached/unreachable old objects are not guaranteed purged, and provider-side revocation was user-reported. New commits descend only from sanitized remote main; no old commit ancestry, force-push, paid service or production deployment.
 - Main CI [51159087351](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51159087351) passed lint, all regression suites, production build, runtime smoke, container build and isolation smoke, and disposable Qdrant checks. Dependency audit alone failed (React Router and Zod high-severity advisories; backend and lab clean). Upgraded to React Router DOM 7.18.8, Zod 4.6.7 and compatible React Hook Form resolver 5.9.2; migrated the StaticRouter test import. Local frontend regression suite and production build passed; locked frontend audit reported zero vulnerabilities. Hosted browser verification is required before promoting the dependency patch.
+- Dependency-patched [browser workflow 51159777876](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51159777876) passed on `570ad4952fd32899d99b74c0ec8520f3f955536f`, including locked install, secret scan, frontend regression tests, production build and real browser smoke. Promoted the tested dependency correction onto main without changing the security gate; follow-up main CI provides complete validation.
+
+## 2026-12-25 — Standalone website monitoring and dashboard usability
+
+- Reconciled the local clean checkout against GitHub main tree `34f0bbc1ca4cee94a22a929b05c5bd1b53ae13fd`: every tracked blob path and SHA matched. Existing provider routes and approval controls retained.
+- Added standalone tenant-scoped website CRUD, fixed quota slots, generation-aware edits/deletes/checks, HTTPS HEAD with existing SSRF allowlist/IP pinning and deadlines, one-minute cooldown, bounded recent history and observed success percentage. Extended existing polling and durable verified-recipient email delivery with stale-generation cancellation; restore clears pending website outboxes. No external AI or production endpoint was called by tests.
+- Dashboard Applications supports website registration, status, response latency, recorded checks, uptime sample history, failure/recovery events and edit/remove. Existing infrastructure monitoring remains available. Overview has a direct website registration link. Theme popup is neutral and offers saved Light/Dark/System choices; desktop collapse and explicit mobile close, backdrop and Escape controls added.
+- Regression coverage includes API authorization, SSRF policy, owner isolation, CRUD without infrastructure, cooldown, quota contention, stale generation, background polling, and incident/recovery delivery with simulated transport. Updated browser smoke includes website CRUD, theme and desktop/mobile navigation.
+- Verification: see final local test counts below; no live Render deployment or real SMTP/Atlas write tests performed. Browser launch blocked by missing Chromium executable in this environment; browser smoke assertions are not yet verified. Operator must configure allowed hostname and optionally enable background checks. Free instance sleep prevents reliable 24/7 monitoring. Website health checks remain owner-only.
+
+Final local checks: 151/151 backend tests and 7/7 frontend tests passed; TypeScript/Vite production build passed (existing large-bundle warning). Tracked-file credential pattern scan passed over 210 files; this is not a new full-history credential audit. Browser smoke launch failed before navigation because the Chromium binary was missing. No paid resources or deployment changes were made.
+
+## 2026-12-25 — Workspace selector and signup clarity
+
+Replaced the native workspace selector with a neutral, keyboard-operable menu retaining personal/shared options and existing workspace-switch API behavior. Added thin theme-matched scrollbars without removing scroll access. The registration invite input is masked and explains the administrator-provided private-beta code; backend invite enforcement is unchanged. Frontend 8/8 tests and TypeScript/Vite production build passed (existing large-bundle warning). Browser smoke updated to exercise workspace selection and Escape dismissal. Live verification remains pending until deployment.
+
+## 2026-12-25 — Browser tab branding
+
+Added the existing three-chevron Relay mark as a monochrome SVG favicon and referenced it in the common app HTML, preserving the existing title. Vite emits a versioned asset; the standalone preview embeds the icon and inlines the correct stylesheet. Eight frontend tests, Vite production build and explicit generated asset/preview assertions passed.
+
+## 2026-12-25 — Email delivery and account recovery
+
+Added explicit Brevo HTTPS transactional email transport as an alternative to existing SMTP for hosts with restricted SMTP egress. Fixed provider destination, no redirects, bounded timeout, sanitized errors, existing sender/origin validation and durable incident message identifiers retained. Credential redaction and tracked-file scanner cover BREVO_API_KEY. No new dependencies. Added a direct resend-verification link on Forgot password; existing verified-email recovery, legacy current-password proof, invitation gates and session revocation remain intact. Updated account-security setup and disposable email smoke scripts.
+
+Local verification: 154/154 backend tests (including mocked Brevo verification/reset lifecycle, request constraints and sanitized failures), 8/8 frontend tests, 5/5 secret-scanner tests, tracked-file scan of 212 files, and production build passed (existing bundle-size warning). Actual provider acceptance and inbox delivery remain unverified; keep the staging invite gate until both verification and recovery are demonstrated. No live credentials or paid services used in tests.
+
+## 2026-12-25 — Team role dropdown
+
+Replaced the native team-role select with a neutral, theme-aware popup supporting Viewer/Analyst selection, checkmarks, keyboard navigation, Escape, outside-click dismissal and disabled state during a grant/update. Selection never submits the form; the existing owner-authorized API and role values remain unchanged. Added static rendering regression and browser smoke coverage for keyboard selection and theme switching. Local: 9/9 frontend tests and production build passed; local browser launch blocked by missing Chromium binary. Hosted browser workflow remains the browser-verification gate.

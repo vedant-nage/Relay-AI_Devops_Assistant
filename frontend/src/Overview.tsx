@@ -45,6 +45,7 @@ type Props = {
   user: { id?: string; demo?: boolean };
   sharedWorkspace: boolean;
   onConnect: () => void;
+  onApplications: () => void;
   onTeam: () => void;
   onInfrastructure: () => void;
   onMonitor: (r: Resource) => void;
@@ -65,6 +66,7 @@ export function Overview({
   user,
   sharedWorkspace,
   onConnect,
+  onApplications,
   onTeam,
   onInfrastructure,
   onMonitor,
@@ -165,6 +167,9 @@ export function Overview({
             <div className="row wrap">
               <Button onClick={onConnect}>
                 <Plus size={16} /> Connect environment
+              </Button>
+              <Button variant="outline" onClick={onApplications}>
+                <Plus size={16} /> Add public website
               </Button>
               <Button variant="outline" onClick={onTeam}>
                 <Users size={16} /> Team access

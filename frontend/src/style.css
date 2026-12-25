@@ -1407,3 +1407,336 @@ td.resourceDetail {
     font-size: 25px;
   }
 }
+
+/* Neutral theme popover and explicit navigation controls. */
+.sidebar-top {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.shell > aside .sidebar-top .brand {
+  padding-bottom: 8px;
+}
+.shell > aside .sidebar-close {
+  padding: 6px;
+  min-height: 32px;
+  align-self: flex-start;
+}
+.nav-toggle {
+  flex-shrink: 0;
+}
+.dashboard-theme-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.dashboard-theme-menu > button {
+  padding: 6px 9px;
+  font-size: 12px;
+  gap: 7px;
+}
+.theme-options {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 140px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+  z-index: 10;
+}
+.theme-options button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  padding: 8px;
+  background: transparent;
+  font-size: 13px;
+  gap: 8px;
+}
+.theme-options button:hover,
+.theme-options button:focus-visible,
+.theme-options button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+.theme-check {
+  margin-left: auto;
+}
+@media (min-width: 991px) {
+  .shell.nav-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell.nav-collapsed > aside,
+  .shell > .cover {
+    display: none;
+  }
+}
+.websites {
+  display: grid;
+  gap: 16px;
+}
+.website-heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.website-heading h2 {
+  margin: 0;
+}
+.website-heading p,
+.website-card p,
+.website-form p,
+.website-note {
+  color: var(--mute);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.website-card,
+.website-form {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.website-card h3,
+.website-form h3 {
+  margin: 0;
+}
+.website-card .website-url {
+  overflow-wrap: anywhere;
+}
+.website-card .row > div {
+  min-width: 0;
+}
+.website-status {
+  text-transform: capitalize;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.website-status.healthy {
+  color: var(--good);
+}
+.website-status.failed {
+  color: var(--bad);
+}
+.website-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.website-metrics > div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 5px;
+}
+.website-metrics small {
+  color: var(--mute);
+  font-size: 11px;
+}
+.website-metrics strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.website-history {
+  display: flex;
+  gap: 3px;
+  height: 25px;
+}
+.website-history span {
+  flex: 1;
+  max-width: 14px;
+  border-radius: 3px;
+  background: var(--mute);
+}
+.website-history .healthy {
+  background: var(--good);
+}
+.website-history .failed {
+  background: var(--bad);
+}
+.website-actions {
+  flex-wrap: wrap;
+}
+.website-confirm {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+@media (max-width: 990px) {
+  .shell > aside.shown {
+    width: min(290px, 90vw);
+    height: 100dvh;
+  }
+}
+@media (max-width: 400px) {
+  .website-metrics > div {
+    padding: 7px;
+  }
+  .website-metrics strong {
+    font-size: 13px;
+  }
+}
+
+/* Keep navigation scrollable without the heavy native scrollbar or accent tint. */
+.shell > aside,
+.workspace-options {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.shell > aside:hover,
+.workspace-options:hover {
+  scrollbar-color: var(--mute) transparent;
+}
+.shell > aside::-webkit-scrollbar,
+.workspace-options::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.shell > aside::-webkit-scrollbar-track,
+.workspace-options::-webkit-scrollbar-track {
+  background: transparent;
+}
+.shell > aside::-webkit-scrollbar-thumb,
+.workspace-options::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+}
+.shell > aside::-webkit-scrollbar-button,
+.workspace-options::-webkit-scrollbar-button {
+  display: none;
+}
+.workspace-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.shell > aside .workspace-trigger {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  justify-content: space-between;
+  color: var(--ink);
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.workspace-trigger span,
+.workspace-options button span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  white-space: nowrap;
+}
+.workspace-trigger svg,
+.workspace-options svg {
+  flex-shrink: 0;
+}
+.workspace-options {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+}
+.shell > aside .workspace-options button {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--ink);
+  font-size: 12px;
+  padding: 7px 8px;
+  min-height: 32px;
+  gap: 7px;
+}
+.shell > aside .workspace-options button:hover,
+.shell > aside .workspace-options button:focus-visible,
+.shell > aside .workspace-options button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.workspace-check {
+  margin-left: auto;
+}
+
+/* Team roles use the same neutral surface and selection treatment as workspaces. */
+.role-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0;
+}
+.role-field label {
+  margin: 0;
+}
+.role-menu {
+  position: relative;
+  width: 150px;
+  max-width: 100%;
+}
+.role-trigger,
+.role-options button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.role-trigger {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+}
+.role-options {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+}
+.role-options button {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+}
+.role-options button:hover,
+.role-options button:focus-visible,
+.role-options button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.role-menu button:focus-visible {
+  outline: 2px solid var(--mute);
+  outline-offset: -2px;
+}
+.role-menu svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}

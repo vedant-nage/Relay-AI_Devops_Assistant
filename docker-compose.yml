@@ -25,6 +25,8 @@ services:
       INVITE_CODE: ${INVITE_CODE:-}
       DEMO: ${DEMO:-true}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

@@ -1,4 +1,4 @@
-// Isolated, interactive SMTP/account smoke test. Never loads production storage.
+// Isolated, interactive email/account smoke test. Never loads production storage.
 const { randomBytes } = require("node:crypto");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline/promises");
@@ -21,9 +21,11 @@ async function checkAccountEmail(env, readLink, log = console.log, transport) {
   if (
     !validEmail(email) ||
     (!transport &&
-      !["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"].every((k) => env[k]))
+      (env.MAIL_PROVIDER === "brevo"
+        ? !env.BREVO_API_KEY
+        : !["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"].every((k) => env[k])))
   )
-    throw Error("Missing private SMTP configuration");
+    throw Error("Missing private email configuration");
   const app = await createApp(
     {
       MEMORY: "true",
@@ -32,6 +34,8 @@ async function checkAccountEmail(env, readLink, log = console.log, transport) {
       REQUIRE_EMAIL_VERIFICATION: "true",
       MAIL_LINK_ORIGIN: origin,
       MAIL_FROM: email,
+      MAIL_PROVIDER: env.MAIL_PROVIDER,
+      BREVO_API_KEY: env.BREVO_API_KEY,
       SMTP_HOST: env.SMTP_HOST,
       SMTP_PORT: env.SMTP_PORT,
       SMTP_USER: env.SMTP_USER,
