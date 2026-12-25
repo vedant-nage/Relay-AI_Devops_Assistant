@@ -55,11 +55,15 @@ const { once } = require("node:events");
       return { findings: [], status: "no-signal" };
     },
   });
+  const emails = [];
   const app = await createApp(
     {
       MEMORY: "true",
       AI_PROVIDER: "off",
       DEMO: "true",
+      REQUIRE_EMAIL_VERIFICATION: "false",
+      MAIL_FROM: "relay@example.invalid",
+      MAIL_LINK_ORIGIN: "http://127.0.0.1:5000",
       BACKGROUND_MONITORING: "false",
       APP_HEALTH_BACKGROUND: "false",
       APP_HEALTH_HOSTS: "fixture.example.org",
@@ -70,7 +74,11 @@ const { once } = require("node:events");
     () => {
       throw Error("no external AI");
     },
-    undefined,
+    {
+      sendMail: async (message) => {
+        emails.push(message);
+      },
+    },
     { probe: async () => ({ ok: true, status: 200, latency: 12 }) },
   );
   const server = app.listen(0, "127.0.0.1");
@@ -107,6 +115,37 @@ const { once } = require("node:events");
     return res.json();
   };
   try {
+    // Direct frontend requests return the shell; missing API and asset
+    // requests remain errors rather than successful HTML.
+    for (const path of [
+      "/login",
+      "/register",
+      "/verify",
+      "/reset",
+      "/app/settings",
+    ]) {
+      const response = await context.request.get(base + path);
+      assert.equal(response.status(), 200);
+      assert.match(response.headers()["content-type"], /text\/html/);
+    }
+    for (const path of [
+      "/assets/not-a-real-asset.js",
+      "/api/not-a-real-route",
+      "/unknown-path",
+    ]) {
+      const response = await context.request.get(base + path, {
+        headers: { "X-Copilot": "web" },
+      });
+      assert.equal(response.status(), path.startsWith("/api/") ? 401 : 404);
+      if (path.startsWith("/api/"))
+        assert.match(response.headers()["content-type"], /application\/json/);
+    }
+    await page.goto(base + "/#/login");
+    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/login");
+    assert.equal(new URL(page.url()).hash, "");
+    await page.reload();
+    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
     await page.goto(base);
     await page
       .getByRole("heading", { name: "Know what broke. Know what to do." })
@@ -140,10 +179,18 @@ const { once } = require("node:events");
     await page
       .getByRole("heading", { name: "Set up your workspace" })
       .waitFor();
+    assert.equal(new URL(page.url()).pathname, "/app/onboarding");
+    assert.equal(new URL(page.url()).hash, "");
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page
       .getByRole("heading", { name: "No infrastructure connected" })
       .waitFor();
+    const missingApi = await context.request.get(
+      base + "/api/not-a-real-route",
+      { headers: { "X-Copilot": "web" } },
+    );
+    assert.equal(missingApi.status(), 404);
+    assert.match(missingApi.headers()["content-type"], /application\/json/);
     // A real authenticated website monitor works before any infrastructure exists.
     await page
       .locator("aside")
@@ -274,6 +321,66 @@ const { once } = require("node:events");
         .waitFor();
     }
     await page.getByText("Local checks · AI off", { exact: false }).waitFor();
+    const owner = (await check("session", undefined, "GET")).user;
+    const teammate = await browser.newContext();
+    try {
+      const header = { "X-Copilot": "web", "Content-Type": "application/json" };
+      const registration = await teammate.request.post(
+        base + "/api/auth/register",
+        {
+          headers: header,
+          data: {
+            email: "fixture-teammate@example.test",
+            password: "fixture-other-password",
+          },
+        },
+      );
+      assert.equal(registration.status(), 200);
+      const other = await registration.json();
+      const grant = await teammate.request.post(base + "/api/team/members", {
+        headers: header,
+        data: { memberId: owner.id, label: "Fixture shared", role: "viewer" },
+      });
+      assert.equal(grant.status(), 200);
+      // A legacy shared bookmark must preserve the workspace query even
+      // through browser navigation, route changes and a full refresh.
+      await page.goto(base + "/?workspace=" + other.id + "#/app/overview");
+      await page
+        .locator("main > header")
+        .getByText("Shared workspace", { exact: true })
+        .waitFor();
+      await page
+        .locator("aside")
+        .getByRole("button", { name: "Monitoring", exact: true })
+        .click();
+      await page
+        .getByRole("heading", { name: "Monitoring", exact: true, level: 1 })
+        .waitFor();
+      assert.equal(new URL(page.url()).pathname, "/app/monitoring");
+      assert.equal(new URL(page.url()).searchParams.get("workspace"), other.id);
+      assert.equal(new URL(page.url()).hash, "");
+      await page.reload();
+      await page
+        .getByRole("heading", { name: "Monitoring", exact: true, level: 1 })
+        .waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("workspace"), other.id);
+      assert.equal(
+        await page
+          .locator("aside")
+          .getByRole("button", { name: "Approvals", exact: true })
+          .count(),
+        0,
+      );
+      await page.getByRole("button", { name: "Choose workspace" }).click();
+      await page
+        .getByRole("button", { name: "My workspace", exact: true })
+        .click();
+      await page.getByText("Personal workspace", { exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.has("workspace"), false);
+      assert.equal(new URL(page.url()).hash, "");
+    } finally {
+      await teammate.close();
+    }
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page
       .getByRole("heading", { name: "Know what broke. Know what to do." })
@@ -307,14 +414,78 @@ const { once } = require("node:events");
       ),
       "mobile overflow",
     );
+    // Account links continue carrying their one-time token in a fragment,
+    // then erase it before rendering the clean verification/reset path.
+    const tokenFor = async (action) => {
+      for (let i = 0; i < 80; i++) {
+        const message = emails.find(
+          (m) =>
+            m.to.address === "fixture-owner@example.test" &&
+            m.text.includes("/#" + action + "="),
+        );
+        const hash = message?.text.match(
+          new RegExp("#" + action + "=[a-f0-9]{64}"),
+        )?.[0];
+        if (hash) return hash;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw Error("Missing simulated " + action + " email");
+    };
+    await page.goto(base + "/" + (await tokenFor("verify")));
+    await page
+      .getByRole("heading", { name: "Complete account verification" })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, "/verify");
+    assert.equal(new URL(page.url()).hash, "");
+    await page
+      .locator("input[name=password]")
+      .fill("fixture-verified-password");
+    await page
+      .locator("input[name=confirmPassword]")
+      .fill("fixture-verified-password");
+    await page
+      .locator("input[name=currentPassword]")
+      .fill("fixture-password-123");
+    await page.getByRole("button", { name: "Verify and set password" }).click();
+    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+    await page.getByRole("link", { name: "Forgot password?" }).click();
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill("fixture-owner@example.test");
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    await page.goto(base + "/" + (await tokenFor("reset")));
+    await page
+      .getByRole("heading", { name: "Choose a new password" })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, "/reset");
+    assert.equal(new URL(page.url()).hash, "");
+    await page.locator("input[name=password]").fill("fixture-reset-password");
+    await page
+      .locator("input[name=confirmPassword]")
+      .fill("fixture-reset-password");
+    await page.getByRole("button", { name: "Update password" }).click();
+    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill("fixture-owner@example.test");
+    await page.locator("input[name=password]").fill("fixture-reset-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "Overview", exact: true, level: 1 })
+      .waitFor();
+    assert.equal(new URL(page.url()).hash, "");
+    assert.equal(
+      (await check("session", undefined, "GET")).user.emailVerified,
+      true,
+    );
     assert.deepEqual(errors, []);
     console.log(
-      "Browser smoke passed: public landing, themes, registration/onboarding, real session/authenticated APIs, 14 dashboard routes, sign-out/login, and mobile layout.",
+      "Browser smoke passed: public landing, themes, registration/onboarding, real session/authenticated APIs, 14 dashboard routes, shared workspace navigation and reload, verification/reset, sign-out/login, and mobile layout.",
     );
   } catch (error) {
     console.error(
       "Browser smoke failed at:",
-      new URL(page.url()).hash,
+      new URL(page.url()).pathname,
       await page.locator("h1").allTextContents(),
     );
     throw error;
