@@ -199,3 +199,7 @@ Final local checks: 151/151 backend tests and 7/7 frontend tests passed; TypeScr
 ## 2026-12-25 — Workspace selector and signup clarity
 
 Replaced the native workspace selector with a neutral, keyboard-operable menu retaining personal/shared options and existing workspace-switch API behavior. Added thin theme-matched scrollbars without removing scroll access. The registration invite input is masked and explains the administrator-provided private-beta code; backend invite enforcement is unchanged. Frontend 8/8 tests and TypeScript/Vite production build passed (existing large-bundle warning). Browser smoke updated to exercise workspace selection and Escape dismissal. Live verification remains pending until deployment.
+
+## 2026-12-25 — Browser tab branding
+
+Added the existing three-chevron Relay mark as a monochrome SVG favicon and referenced it in the common app HTML, preserving the existing title. Vite emits a versioned asset; the standalone preview embeds the icon and inlines the correct stylesheet. Eight frontend tests, Vite production build and explicit generated asset/preview assertions passed.

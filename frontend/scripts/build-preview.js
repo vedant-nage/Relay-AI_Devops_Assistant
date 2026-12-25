@@ -19,7 +19,19 @@ fs.writeFileSync(
   "Relay-preview.html",
   html
     .replace(/<script[^>]+><\/script>/, "")
-    .replace(/<link[^>]+>/, () => "<style>" + css + "</style>")
+    .replace(
+      /<link\b[^>]*\brel="icon"[^>]*\bhref="(\/assets\/[^"]+\.svg)"[^>]*>/,
+      (tag, file) =>
+        tag.replace(
+          file,
+          "data:image/svg+xml;base64," +
+            fs.readFileSync("dist" + file).toString("base64"),
+        ),
+    )
+    .replace(
+      /<link\b[^>]*\brel="stylesheet"[^>]*>/,
+      () => "<style>" + css + "</style>",
+    )
     .replace(
       "</body>",
       () =>
