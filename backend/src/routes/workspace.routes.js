@@ -1,8 +1,12 @@
 const { statusFor } = require("../monitoring/connection-health");
+const {
+  TYPE: WEBSITE,
+  present: presentWebsite,
+} = require("../incidents/websites");
 const { diagnose } = require("../diagnostics/analyze");
 function registerWorkspaceRoutes(
   app,
-  { root, cookie, models, notifications, connector },
+  { root, cookie, models, notifications, connector, env },
 ) {
   app.post("/api/logout", async (req, res) => {
     await root.remove("session", req.sid);
@@ -11,10 +15,15 @@ function registerWorkspaceRoutes(
   });
   app.get("/api/state", async (req, res) => {
     const { space } = req;
-    const [links, history, actions, chat, emails] = await Promise.all([
-      ...["link", "audit", "action", "chat"].map((t) => space.all(t)),
-      space.all("incident-email", 100),
-    ]);
+    const [links, history, actions, chat, emails, websites] = await Promise.all(
+      [
+        ...["link", "audit", "action", "chat"].map((t) => space.all(t)),
+        space.all("incident-email", 100),
+        req.workspaceRole === "owner" && !req.user.demo
+          ? space.all(WEBSITE, 10)
+          : [],
+      ],
+    );
     const statuses = await Promise.all(
       links.map((link) =>
         link.paired
@@ -35,6 +44,12 @@ function registerWorkspaceRoutes(
         connection: statuses[i],
       })),
       history,
+      websites: websites.map(presentWebsite),
+      websiteBackground:
+        req.workspaceRole === "owner" &&
+        !req.user.demo &&
+        env.APP_HEALTH_BACKGROUND === "true" &&
+        Boolean(env.APP_HEALTH_HOSTS),
       notificationEnabled: !req.user.demo && notifications.enabled,
       notifications: emails.map(
         ({

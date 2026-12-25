@@ -1740,3 +1740,28 @@ td.resourceDetail {
   width: 15px;
   height: 15px;
 }
+
+.website-section {
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.website-section .scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.website-section .website-metrics {
+  margin: 16px 0;
+}
+.website-target {
+  margin-bottom: 16px;
+  gap: 12px;
+}
+.website-target label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.website-target select {
+  max-width: 100%;
+}

@@ -151,6 +151,7 @@ async function createApp(
   registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
   connector.register(app);
   registerWorkspaceRoutes(app, {
+    env,
     root,
     cookie,
     models,

@@ -114,7 +114,22 @@ async function checkIncidentSearch(page) {
         emails.push(message);
       },
     },
-    { probe: async () => ({ ok: true, status: 200, latency: 12 }) },
+    {
+      probe: async () => ({ ok: true, status: 200, latency: 12 }),
+      github: async (url) =>
+        Response.json(
+          url.includes("/statuses")
+            ? [
+                {
+                  id: 22,
+                  environment: "production",
+                  state: "success",
+                  created_at: new Date(Date.now() - 1000).toISOString(),
+                },
+              ]
+            : [{ id: 11, environment: "production", sha: "a".repeat(40) }],
+        ),
+    },
   );
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -244,11 +259,47 @@ async function checkIncidentSearch(page) {
     await page.getByLabel("Application name").fill("Renamed website");
     await page.getByRole("button", { name: "Save application" }).click();
     await page.getByRole("heading", { name: "Renamed website" }).waitFor();
-    await page.getByRole("button", { name: "Remove", exact: true }).click();
-    await page.getByRole("button", { name: "Confirm removal" }).click();
+    const open = async (name) =>
+      page.locator("aside").getByRole("button", { name, exact: true }).click();
+    await open("Overview");
     await page
-      .getByRole("heading", { name: "No public websites yet" })
+      .getByRole("cell", { name: "Renamed website", exact: true })
       .waitFor();
+    assert.equal(
+      await page
+        .getByRole("heading", { name: "No infrastructure connected" })
+        .count(),
+      0,
+    );
+    await open("Monitoring");
+    await page
+      .getByRole("heading", { name: "Renamed website · HTTP monitoring" })
+      .waitFor();
+    await page.getByText("HTTP 200", { exact: true }).first().waitFor();
+    await open("Incidents");
+    await page
+      .getByRole("heading", { name: "Renamed website · Website timeline" })
+      .waitFor();
+    await open("AI Assistant");
+    await page
+      .getByRole("heading", {
+        name: "Renamed website · Local website diagnostics",
+      })
+      .waitFor();
+    await page.getByText(/latest check succeeded/).waitFor();
+    await open("Deployments");
+    await page.getByLabel("Website repository").fill("owner/repo");
+    await page
+      .getByRole("button", { name: "Import website deployments" })
+      .click();
+    await page
+      .getByText("GitHub deployment succeeded", { exact: true })
+      .waitFor();
+    await open("Notifications");
+    await page
+      .getByRole("heading", { name: "Website incident observations" })
+      .waitFor();
+
     await page
       .locator("aside")
       .getByRole("button", { name: "Overview", exact: true })
@@ -262,6 +313,34 @@ async function checkIncidentSearch(page) {
     await page.getByTitle("Refresh", { exact: true }).click();
     await page.getByText("fixture-api", { exact: true }).waitFor();
     await page.getByRole("heading", { name: "Resource CPU usage" }).waitFor();
+    await page
+      .getByRole("cell", { name: "Renamed website", exact: true })
+      .waitFor();
+    await open("Monitoring");
+    await page
+      .getByRole("heading", { name: "Renamed website · HTTP monitoring" })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "Infrastructure resources" })
+      .click();
+    await open("AI Assistant");
+    await page.getByText("Local checks · AI off", { exact: false }).waitFor();
+    await page
+      .getByRole("button", { name: "Public websites", exact: true })
+      .click();
+    await page
+      .getByRole("heading", {
+        name: "Renamed website · Local website diagnostics",
+      })
+      .waitFor();
+    await open("Applications");
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    await page
+      .getByRole("heading", { name: "No public websites yet" })
+      .waitFor();
+    await open("Overview");
+    await page.getByText("fixture-api", { exact: true }).waitFor();
     await page.screenshot({
       path: require("node:os").tmpdir() + "/relay-dashboard-dark.png",
       fullPage: false,

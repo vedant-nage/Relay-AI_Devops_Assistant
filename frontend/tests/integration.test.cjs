@@ -15,6 +15,7 @@ const source = buildSync({
       export {authSchema, default as Auth} from "./src/public/Auth";
       export {Landing, Header, Footer, ProductDemo} from "./src/public/Landing";
       export {Overview} from "./src/Overview";
+      export * from "./src/WebsiteViews";
       export {Onboarding} from "./src/Onboarding";
       export {workspaceOptions, default as WorkspaceMenu} from "./src/WorkspaceMenu";
       export {default as RoleMenu} from "./src/RoleMenu";
@@ -50,6 +51,12 @@ const {
   Auth,
   ProductDemo,
   Overview,
+  WebsiteMonitoring,
+  WebsiteTimeline,
+  WebsiteAssistant,
+  WebsiteDeployments,
+  WebsiteNotifications,
+  websiteDiagnosis,
   Onboarding,
   workspaceOptions,
   WorkspaceMenu,
@@ -246,12 +253,30 @@ test("overview renders actual inventory and empty/partial states, not mock produ
     state: "running",
     l: link,
   };
+  const website = {
+    id: "site",
+    name: "Fixture website",
+    health: "unknown",
+    blocked: false,
+    samples: [],
+    uptime: null,
+    status: null,
+    latency: null,
+  };
+  const websiteOnly = view({ ...props, websites: [website] });
+  assert.match(websiteOnly, /Fixture website/);
+  assert.doesNotMatch(
+    websiteOnly,
+    /No infrastructure connected|Resource CPU usage/,
+  );
   const populated = view({
     ...props,
     links: [link],
+    websites: [website],
     online: [link],
     rows: [resource],
   });
+  assert.match(populated, /Fixture website/);
   assert.match(populated, /fixture-api/);
   assert.match(populated, /Fixture Docker/);
   assert.doesNotMatch(populated, /Payment service/);
@@ -347,4 +372,84 @@ test("hosted routes are clean, legacy bookmarks migrate safely, and shared works
     "/verify",
   );
   assert.equal(email.href, "https://relay.example.invalid/verify");
+});
+
+test("website-only views report measured evidence, blocked checks and deployment associations without infrastructure", () => {
+  const w = {
+    id: "site",
+    generation: "g1",
+    name: "Fixture website",
+    url: "https://fixture.example.org/",
+    health: "failed",
+    blocked: false,
+    checkedAt: 2000,
+    status: 503,
+    latency: 14,
+    uptime: 50,
+    reference: "fixture-ref",
+    samples: [
+      { at: 1000, ok: true, status: 200, latency: 12 },
+      { at: 2000, ok: false, status: 503, latency: 14 },
+    ],
+    events: [
+      {
+        at: 2000,
+        kind: "incident",
+        correlation: { sha: "a".repeat(40), minutes: 1 },
+      },
+    ],
+    github: {
+      repo: "owner/repo",
+      environment: "production",
+      syncedAt: 1000,
+      events: [
+        {
+          id: "d",
+          kind: "deployment",
+          label: "GitHub deployment succeeded",
+          sha: "a".repeat(40),
+          at: 1000,
+        },
+      ],
+    },
+  };
+  assert.match(render(h(WebsiteMonitoring, { website: w })), /HTTP 503/);
+  assert.match(render(h(WebsiteMonitoring, { website: w })), /50.0%/);
+  assert.match(
+    render(h(WebsiteTimeline, { website: w })),
+    /Temporal association, not proof of cause/,
+  );
+  assert.match(
+    render(h(WebsiteAssistant, { website: w, onApplications: noop })),
+    /website failure has been confirmed/,
+  );
+  assert.match(
+    websiteDiagnosis({ ...w, blocked: true }),
+    /not evidence of an outage/,
+  );
+  assert.match(websiteDiagnosis({ ...w, samples: [] }), /No health checks/);
+  assert.match(
+    render(h(WebsiteDeployments, { website: w, api: noop, refresh: noop })),
+    /owner\/repo/,
+  );
+  assert.match(
+    render(
+      h(WebsiteNotifications, {
+        websites: [w],
+        enabled: false,
+        emailVerified: false,
+      }),
+    ),
+    /Failure confirmed/,
+  );
+  assert.doesNotMatch(
+    render(
+      h(WebsiteNotifications, {
+        websites: [w],
+        enabled: false,
+        emailVerified: false,
+      }),
+    ),
+    /Sent/,
+  );
 });

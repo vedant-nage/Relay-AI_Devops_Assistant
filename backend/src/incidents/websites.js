@@ -31,6 +31,7 @@ function reset() {
     samples: [],
     events: [],
     outbox: [],
+    github: null,
   };
 }
 function present(row) {
@@ -47,6 +48,9 @@ function present(row) {
   } = row;
   const samples = row.samples || [];
   const observed = samples.filter((s) => s.ok !== null);
+  const deployments = (row.github?.events || []).filter(
+    (e) => e.at >= Date.now() - 90 * 86400000,
+  );
   return {
     id: _id,
     generation: row.generation,
@@ -60,7 +64,28 @@ function present(row) {
     latency,
     reference: hash(row._id + ":" + row.generation).slice(0, 16),
     samples,
-    events: row.events || [],
+    events: (row.events || []).map((event) => {
+      const deployment =
+        event.kind === "incident" &&
+        deployments.find((d) => d.at <= event.at && event.at - d.at <= 3600000);
+      return deployment
+        ? {
+            ...event,
+            correlation: {
+              sha: deployment.sha,
+              minutes: Math.floor((event.at - deployment.at) / 60000),
+            },
+          }
+        : event;
+    }),
+    github: row.github
+      ? {
+          repo: row.github.repo,
+          environment: row.github.environment,
+          syncedAt: row.github.syncedAt,
+          events: deployments,
+        }
+      : null,
     uptime: observed.length
       ? (100 * observed.filter((s) => s.ok).length) / observed.length
       : null,

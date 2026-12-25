@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Globe, Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import Incidents from "./Incidents";
 
-export default function Websites({ links, api, onConnect }) {
+export default function Websites({ links, api, onConnect, onChanged }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -35,6 +35,7 @@ export default function Websites({ links, api, onConnect }) {
     try {
       await fn();
       await reload();
+      await onChanged?.();
     } catch (e) {
       setError(e.message);
     } finally {

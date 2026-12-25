@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { Card, Button } from "./public/components/ui/primitives";
+import { WebsiteSummary } from "./WebsiteViews";
 import { workspaceSelection } from "./api";
 type Link = { _id: string; name: string; kind: string };
 type Resource = {
@@ -32,6 +33,12 @@ type Resource = {
 type Point = { at: number; cpu?: number | null };
 type Props = {
   links: Link[];
+  websites?: {
+    id: string;
+    health: string;
+    blocked: boolean;
+    samples: unknown[];
+  }[];
   rows: Resource[];
   problems: Resource[];
   online: Link[];
@@ -59,6 +66,7 @@ const ranges = [
 const resourceKey = (r: Resource) => JSON.stringify([r.l._id, r.id]);
 export function Overview({
   links,
+  websites = [],
   rows,
   problems,
   online,
@@ -111,31 +119,57 @@ export function Overview({
     .filter((p) => Number.isFinite(p.at))
     .map((p) => ({ time: p.at, cpu: Number.isFinite(p.cpu) ? p.cpu : null }));
   const known = cpu.filter((p) => p.cpu !== null);
+  const failedSites = websites.filter(
+    (w) => w.health === "failed" && !w.blocked,
+  ).length;
+  const blockedSites = websites.filter((w) => w.blocked).length;
   const cards = [
     {
-      label: "Connections",
-      value: links.length,
-      detail: online.length + " responding",
+      label: websites.length ? "Connected targets" : "Connections",
+      value: links.length + websites.length,
+      detail: websites.length
+        ? websites.length + " websites · " + links.length + " infrastructure"
+        : online.length + " responding",
       icon: Server,
     },
     {
-      label: "Observed resources",
-      value: online.length ? rows.length : links.length ? "—" : 0,
+      label:
+        websites.length && !links.length
+          ? "Recorded checks"
+          : "Observed resources",
+      value:
+        websites.length && !links.length
+          ? websites.reduce((n, w) => n + w.samples.length, 0)
+          : online.length
+            ? rows.length
+            : links.length
+              ? "—"
+              : 0,
       detail:
-        online.length === links.length
-          ? "Latest inventory"
-          : "Partial inventory",
+        websites.length && !links.length
+          ? "Retained HTTPS checks"
+          : online.length === links.length
+            ? "Latest inventory"
+            : "Partial inventory",
       icon: Activity,
     },
     {
       label: "Needs attention",
-      value: online.length ? problems.length : links.length ? "—" : 0,
-      detail:
-        online.length === links.length
+      value:
+        links.length && !online.length
+          ? "—"
+          : problems.length + failedSites + blockedSites,
+      detail: websites.length
+        ? failedSites +
+          " failed websites · " +
+          blockedSites +
+          " policy blocks" +
+          (online.length !== links.length ? " · partial infrastructure" : "")
+        : online.length === links.length
           ? "Latest checks"
           : "Some connections unavailable",
       icon: AlertTriangle,
-      warn: problems.length > 0,
+      warn: problems.length + failedSites + blockedSites > 0,
     },
   ];
   return (
@@ -152,7 +186,8 @@ export function Overview({
           </Card>
         ))}
       </div>
-      {!links.length ? (
+      <WebsiteSummary websites={websites} onApplications={onApplications} />
+      {!links.length && !websites.length ? (
         <section className="panel first-connection">
           <div>
             <Server size={25} />
@@ -177,7 +212,7 @@ export function Overview({
             </div>
           )}
         </section>
-      ) : (
+      ) : links.length ? (
         <>
           <Card className="overview-chart">
             <div className="row between wrap">
@@ -356,7 +391,7 @@ export function Overview({
             )}
           </div>
         </>
-      )}
+      ) : null}
     </section>
   );
 }

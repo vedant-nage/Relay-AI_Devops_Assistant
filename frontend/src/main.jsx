@@ -2,6 +2,14 @@ import { Monitoring, Resources } from "./Operations";
 import Assistant from "./Assistant";
 import Incidents from "./Incidents";
 import Websites from "./Websites";
+import {
+  WebsiteSelector,
+  WebsiteMonitoring,
+  WebsiteTimeline,
+  WebsiteAssistant,
+  WebsiteDeployments,
+  WebsiteNotifications,
+} from "./WebsiteViews";
 import ThemeMenu from "./ThemeMenu";
 import WorkspaceMenu from "./WorkspaceMenu";
 import RoleMenu from "./RoleMenu";
@@ -706,6 +714,8 @@ function Desk({
     history,
     usage,
     notifications = [],
+    websites = [],
+    websiteBackground = false,
     notificationEnabled,
   } = data;
   const requestedPage = pageFor(location.pathname);
@@ -724,6 +734,18 @@ function Desk({
       });
   }, [loading, requestedPage, page, navigate, selectedWorkspace]);
   const [thread, setThread] = state("main");
+  const [websiteId, setWebsiteId] = state("");
+  const [targetKind, setTargetKind] = state("website");
+  const website = websites.find((w) => w.id === websiteId) || websites[0];
+  const websitePages = [
+    "Monitoring",
+    "Incidents",
+    "Deployments",
+    "AI Assistant",
+  ];
+  const websiteView =
+    Boolean(website) && (!links.length || targetKind === "website");
+
   const link = links.find((l) => l._id === selected) || links[0];
   async function refresh(full = true) {
     const seq = ++epoch.current;
@@ -849,6 +871,7 @@ function Desk({
       return;
     }
     pick(l._id);
+    setTargetKind("infrastructure");
     setThread(threadId);
     nav("AI Assistant");
     work(
@@ -953,10 +976,19 @@ function Desk({
       <Cable />
       <h2>Connect your first environment</h2>
       <p>
-        Choose Docker, Kubernetes or AWS to see live resources and ask
-        questions.
+        Choose Docker, Kubernetes or AWS to see live infrastructure resources.
+        {websites.length > 0
+          ? " Your public websites are monitored separately."
+          : ""}
       </p>
-      {add}
+      <div className="row wrap">
+        {add}
+        {!sharedWorkspace && !user.demo && (
+          <button onClick={() => nav("Applications")}>
+            {websites.length ? "View public websites" : "Add public website"}
+          </button>
+        )}
+      </div>
     </div>
   );
   return (
@@ -1142,11 +1174,83 @@ function Desk({
           ) : (
             <>
               {page === "Applications" && (
-                <Websites links={links} api={api} onConnect={() => connect()} />
+                <Websites
+                  links={links}
+                  api={api}
+                  onConnect={() => connect()}
+                  onChanged={() => refresh(false)}
+                />
               )}
-              {["Incidents", "Deployments"].includes(page) && (
-                <Incidents key={page} {...{ links, api }} view={page} />
+              {websitePages.includes(page) && website && (
+                <div className="website-target row wrap">
+                  {links.length > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Monitoring target type"
+                      className="row"
+                    >
+                      <button
+                        className={websiteView ? "primary" : ""}
+                        aria-pressed={websiteView}
+                        onClick={() => setTargetKind("website")}
+                      >
+                        Public websites
+                      </button>
+                      <button
+                        className={!websiteView ? "primary" : ""}
+                        aria-pressed={!websiteView}
+                        onClick={() => setTargetKind("infrastructure")}
+                      >
+                        Infrastructure resources
+                      </button>
+                    </div>
+                  )}
+                  {websiteView && (
+                    <WebsiteSelector
+                      websites={websites}
+                      selected={website}
+                      onSelect={setWebsiteId}
+                    />
+                  )}
+                </div>
               )}
+              {websitePages.includes(page) && websiteView && (
+                <>
+                  {page === "Monitoring" && (
+                    <WebsiteMonitoring
+                      key={website.id + ":" + website.generation}
+                      website={website}
+                      background={websiteBackground}
+                      api={api}
+                      refresh={() => refresh(false)}
+                    />
+                  )}
+                  {page === "Incidents" && (
+                    <WebsiteTimeline website={website} />
+                  )}
+                  {page === "AI Assistant" && (
+                    <WebsiteAssistant
+                      website={website}
+                      onApplications={() => nav("Applications")}
+                    />
+                  )}
+                  {page === "Deployments" && (
+                    <WebsiteDeployments
+                      key={website.id + ":" + website.generation}
+                      website={website}
+                      api={api}
+                      refresh={() => refresh(false)}
+                    />
+                  )}
+                </>
+              )}
+              {["Incidents", "Deployments"].includes(page) &&
+                !websiteView &&
+                (links.length ? (
+                  <Incidents key={page} {...{ links, api }} view={page} />
+                ) : (
+                  disconnected
+                ))}
               {page === "Onboarding" && (
                 <Onboarding
                   onConnect={() => connect()}
@@ -1158,6 +1262,7 @@ function Desk({
                 <Overview
                   {...{
                     links,
+                    websites,
                     rows,
                     problems,
                     online,
@@ -1171,6 +1276,7 @@ function Desk({
                   onApplications={() => nav("Applications")}
                   onInfrastructure={() => nav("Infrastructure")}
                   onMonitor={(r) => {
+                    setTargetKind("infrastructure");
                     nav("Monitoring");
                     setInitial({ link: r.l._id, id: r.id });
                   }}
@@ -1180,6 +1286,7 @@ function Desk({
                 <TeamSettings user={user} team={team} reload={reloadTeam} />
               )}
               {page === "Monitoring" &&
+                !websiteView &&
                 (links.length ? (
                   <Monitoring {...{ links, snap, api, ask, initial }} />
                 ) : (
@@ -1191,6 +1298,7 @@ function Desk({
                   kind={page}
                   {...{ links, api, snap, ask, busy, connect }}
                   monitor={(l, r) => {
+                    setTargetKind("infrastructure");
                     nav("Monitoring");
                     setInitial({ link: l._id, id: r.id });
                   }}
@@ -1380,6 +1488,7 @@ function Desk({
                   disconnected
                 ))}
               {page === "AI Assistant" &&
+                !websiteView &&
                 (link ? (
                   <Assistant
                     {...{
@@ -1501,68 +1610,82 @@ function Desk({
                 <div className="panel">{activity(history)}</div>
               )}
               {page === "Notifications" && (
-                <div className="panel">
-                  <h2>Incident email history</h2>
-                  <p>
-                    {notificationEnabled
-                      ? "Recent incident and recovery emails. Sent means accepted by the mail server."
-                      : "Incident email delivery is disabled for this workspace."}
-                  </p>
-                  {notifications.length ? (
-                    notifications.map((n) => (
-                      <div className="event" key={n._id}>
-                        <Bell />
-                        <div>
-                          <strong>
-                            {{
-                              incident: "Incident detected",
-                              recovery: "Recovery observed",
-                              "connector-offline": "Connection unavailable",
-                              "connector-online": "Connection restored",
-                            }[n.event] || "Notification"}{" "}
-                            · {n.kind}
-                          </strong>
-                          <p>
-                            Reference: {n.reference} · {n.attempts} attempt
-                            {n.attempts !== 1 ? "s" : ""}
-                          </p>
-                          <p>
-                            {{
-                              pending: "Pending",
-                              sending: "Sending",
-                              retrying: "Retry scheduled",
-                              sent: "Sent",
-                              failed: "Failed",
-                              cancelled: "Cancelled",
-                            }[n.status] || n.status}
-                            {n.status === "retrying" && n.dueAt
-                              ? " · Next try: " +
-                                new Date(n.dueAt).toLocaleString()
-                              : ""}
-                            {n.status === "failed"
-                              ? " · Attempts exhausted"
-                              : ""}
-                            {n.status === "cancelled"
-                              ? n.reason === "database-restored"
-                                ? " · Cancelled during database recovery"
-                                : " · Recipient or connection changed"
-                              : ""}
-                          </p>
-                        </div>
-                        <time>{new Date(n.createdAt).toLocaleString()}</time>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty">
-                      <Bell />
-                      <h2>No incident emails yet</h2>
-                      <p>
-                        Delivery history appears when Relay detects an incident
-                        or its recovery.
-                      </p>
-                    </div>
+                <>
+                  {websites.length > 0 && (
+                    <WebsiteNotifications
+                      websites={websites}
+                      enabled={notificationEnabled}
+                      emailVerified={user.emailVerified}
+                    />
                   )}
-                </div>
+                  <div className="panel">
+                    <h2>Incident email history</h2>
+                    <p>
+                      {notificationEnabled
+                        ? "Recent incident and recovery emails. Sent means accepted by the mail server."
+                        : "Incident email delivery is disabled for this workspace."}
+                    </p>
+                    {notifications.length ? (
+                      notifications.map((n) => (
+                        <div className="event" key={n._id}>
+                          <Bell />
+                          <div>
+                            <strong>
+                              {{
+                                incident: "Incident detected",
+                                recovery: "Recovery observed",
+                                "connector-offline": "Connection unavailable",
+                                "connector-online": "Connection restored",
+                              }[n.event] || "Notification"}{" "}
+                              · {n.kind}
+                            </strong>
+                            <p>
+                              {websites.find((w) => w.reference === n.reference)
+                                ?.name &&
+                                websites.find(
+                                  (w) => w.reference === n.reference,
+                                ).name + " · "}
+                              Reference: {n.reference} · {n.attempts} attempt
+                              {n.attempts !== 1 ? "s" : ""}
+                            </p>
+                            <p>
+                              {{
+                                pending: "Pending",
+                                sending: "Sending",
+                                retrying: "Retry scheduled",
+                                sent: "Sent",
+                                failed: "Failed",
+                                cancelled: "Cancelled",
+                              }[n.status] || n.status}
+                              {n.status === "retrying" && n.dueAt
+                                ? " · Next try: " +
+                                  new Date(n.dueAt).toLocaleString()
+                                : ""}
+                              {n.status === "failed"
+                                ? " · Attempts exhausted"
+                                : ""}
+                              {n.status === "cancelled"
+                                ? n.reason === "database-restored"
+                                  ? " · Cancelled during database recovery"
+                                  : " · Recipient or connection changed"
+                                : ""}
+                            </p>
+                          </div>
+                          <time>{new Date(n.createdAt).toLocaleString()}</time>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="empty">
+                        <Bell />
+                        <h2>No incident emails yet</h2>
+                        <p>
+                          Delivery history appears when Relay detects an
+                          incident or its recovery.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
               {page === "Settings" && (
                 <>

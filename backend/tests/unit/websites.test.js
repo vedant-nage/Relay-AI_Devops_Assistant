@@ -151,3 +151,39 @@ test("background poller scans website monitors and infrastructure monitor record
   await worker.tick();
   assert.equal(calls, 2);
 });
+
+test("website incident timeline correlates only retained previous deployments within one hour", () => {
+  const now = Date.now();
+  const deployment = (at, sha) => ({ id: sha, kind: "deployment", at, sha });
+  const row = {
+    _id: "fixture",
+    generation: "g1",
+    events: [
+      { at: now - 60000, kind: "incident" },
+      { at: now - 30000, kind: "recovery" },
+      { at: now - 7200000, kind: "incident" },
+    ],
+    github: {
+      repo: "owner/repo",
+      environment: "production",
+      syncedAt: now,
+      events: [
+        deployment(now, "f".repeat(40)),
+        deployment(now - 120000, "a".repeat(40)),
+        deployment(now - 180000, "b".repeat(40)),
+        deployment(now - 2 * 3600000 - 3600001, "c".repeat(40)),
+        deployment(now - 91 * 86400000, "d".repeat(40)),
+      ],
+    },
+  };
+  const result = present(row);
+  assert.equal(result.events[0].correlation.sha, "a".repeat(40));
+  assert.equal(result.events[0].correlation.minutes, 1);
+  assert.equal(result.events[1].correlation, undefined);
+  assert.equal(result.events[2].correlation, undefined);
+  assert.equal(result.github.events.length, 4);
+  assert.equal(
+    present({ ...row, github: null }).events[0].correlation,
+    undefined,
+  );
+});
