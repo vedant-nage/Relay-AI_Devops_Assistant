@@ -463,6 +463,10 @@ const { once } = require("node:events");
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
     assert.equal((await check("session", undefined, "GET")).user, null);
     await page.getByRole("link", { name: "Forgot password?" }).click();
+    // Login and forgot both have an Email input. Wait for the destination
+    // form to mount rather than filling the previous route during transition.
+    await page.getByRole("heading", { name: "Reset your password" }).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/forgot");
     await page
       .getByLabel("Email", { exact: true })
       .fill("fixture-owner@example.test");
