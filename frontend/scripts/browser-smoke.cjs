@@ -429,7 +429,12 @@ const { once } = require("node:events");
         if (hash) return hash;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      throw Error("Missing simulated " + action + " email");
+      throw Error(
+        "Missing simulated " +
+          action +
+          " email; captured subjects: " +
+          emails.map((m) => m.subject).join(", "),
+      );
     };
     await page.goto(base + "/" + (await tokenFor("verify")));
     await page
@@ -446,13 +451,34 @@ const { once } = require("node:events");
     await page
       .locator("input[name=currentPassword]")
       .fill("fixture-password-123");
-    await page.getByRole("button", { name: "Verify and set password" }).click();
+    const [verified] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/auth/verify-email" &&
+          r.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Verify and set password" }).click(),
+    ]);
+    assert.equal(verified.status(), 200, "Verification POST");
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+    assert.equal((await check("session", undefined, "GET")).user, null);
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await page
       .getByLabel("Email", { exact: true })
       .fill("fixture-owner@example.test");
-    await page.getByRole("button", { name: "Send reset link" }).click();
+    const [resetRequest] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/auth/forgot-password" &&
+          r.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Send reset link" }).click(),
+    ]);
+    assert.equal(resetRequest.status(), 202, "Forgot-password POST");
+    await page
+      .getByRole("status")
+      .filter({ hasText: "If the address is eligible" })
+      .waitFor();
     await page.goto(base + "/" + (await tokenFor("reset")));
     await page
       .getByRole("heading", { name: "Choose a new password" })
@@ -487,6 +513,7 @@ const { once } = require("node:events");
       "Browser smoke failed at:",
       new URL(page.url()).pathname,
       await page.locator("h1").allTextContents(),
+      await page.locator(".form-error").allTextContents(),
     );
     throw error;
   } finally {
