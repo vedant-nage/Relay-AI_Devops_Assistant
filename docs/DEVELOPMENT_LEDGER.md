@@ -236,3 +236,29 @@ Local checks: 154 backend tests, 10 frontend tests, and TypeScript/Vite producti
 - Reconciled pending website update after Younes's PR #1 merged into main at `4b61c64110e950e4e80daf5ce956aa72d124a763`. Applied the exact two-file merge delta without losing either local website changes or the stale incident-search fix and browser regression. Rechecked 11 frontend tests, build, browser-script syntax and 214-file credential scan; all passed. Browser execution remains pending. The old verification branch is five commits ahead and three behind by history; direct tree comparison identifies only these two PR files and the ledger as different. No remote refs changed.
 - Verification branch synchronized non-destructively with merged main at `098183d796772571436fe2cf5f18d8d22107f886`; identical trees. Hosted browser verification [51834464794](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51834464794) passed including Younes's incident-search regression, before the standalone website dashboard update. User authorized publishing the pending update after its hosted verification.
 - Hosted browser verification [51835200088](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51835200088) passed on `bdc54121ebc9da7695c9612e3517c914be286e82`: locked install, credential scan, frontend regression tests, production build and Chromium smoke including website-only/mixed-workspace routes and merged PR #1. Promote identical application/test code with this ledger-only evidence update. Main CI remains the full backend/container verification gate; live Render deployment is separate.
+
+
+## 2026-12-26 — Next improvement roadmap (planned, not implemented)
+
+Baseline: main `eb45866c0141d7df1bdf4c2fe6f0759c7e9a69d1`; [full main CI](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51835365144) passed. Live redeployment is separate. Prior implementation and verification records above are retained.
+
+| Priority | Improvement | Acceptance criteria |
+| --- | --- | --- |
+| P0 | Secure self-service website onboarding | Domain ownership verification, tenant quotas, abuse prevention, DNS/IP pinning and SSRF protections; no unrestricted outbound access. |
+| P0 | Independent team workspaces | Explicit workspace membership and resource-scoped roles; migration and cross-tenant denial tests; preserve personal workspaces. |
+| P0 | Continuous monitoring reliability | Detect stale checks, sleep and monitoring gaps; never represent missing samples as uptime; document free-host limitations. |
+| P0 | Advanced health checks | Bounded GET/HEAD, configurable expected status, bounded response validation and TLS expiry checks; preserve egress protections. |
+| P0 | Incident alert management | Configurable preferences, acknowledgement, deduplication and verified recipients; retain durable delivery and recovery alerts. |
+| P1 | Automatic GitHub deployment tracking | Authenticated signed webhooks, replay protection, idempotency and repository/workspace binding; preserve manual import. |
+| P1 | Evidence-based root cause analysis | Correlate available logs, metrics, deployments and configuration changes; distinguish association from causation. |
+| P1 | Incident memory improvements | Improve historical matching, retention/deletion and stale vector cleanup; deterministic fallback without AI. |
+
+Additional backlog:
+- High: bounded historical log retention/search, Docker onboarding wizard, incident assignment/resolution, backup failure alerts, Relay self-monitoring.
+- Medium: Discord/webhook notifications, opt-in public status pages, maintenance windows, dependency/service mapping, approval-controlled rollback, bring-your-own AI provider (verify credential scope).
+- Future: OpenTelemetry integration.
+- Frontend: global search, Ctrl+K command palette, interactive timelines, application detail dashboards, notification centre, onboarding guidance, code splitting and clear monitoring/AI availability indicators.
+
+Recommended implementation order: (1) secure website onboarding, (2) independent team workspaces, (3) advanced health checks, (4) GitHub deployment webhooks, (5) configurable incident alerts. Address monitoring-gap visibility before claiming continuous coverage.
+
+Guardrails: no paid services without approval; free Render sleep cannot guarantee 24/7 monitoring. AI remains optional. Preserve Docker/Kubernetes/AWS and website-only functionality, existing authentication, tenant isolation, SSRF controls and remediation approvals. No fake metrics. Test with external AI disabled, website-only and infrastructure/mixed accounts, cross-tenant negative cases, browser and CI verification. Record evidence and limitations for each completed item; do not mark planned work complete. No implementation or redeployment authorized by this roadmap entry alone.
