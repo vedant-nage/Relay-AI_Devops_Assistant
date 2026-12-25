@@ -3,6 +3,7 @@ import Assistant from "./Assistant";
 import Incidents from "./Incidents";
 import Websites from "./Websites";
 import ThemeMenu from "./ThemeMenu";
+import WorkspaceMenu from "./WorkspaceMenu";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -1001,22 +1002,11 @@ function Desk({
           </div>
         </div>
         {!user.demo && !window.relayPreview && (
-          <select
-            aria-label="Choose workspace"
+          <WorkspaceMenu
+            shared={team.shared}
             value={sharedWorkspace ? selectedWorkspace : ""}
-            onChange={(e) => switchWorkspace(e.target.value)}
-          >
-            <option value="">My workspace</option>
-            {sharedWorkspace &&
-              !team.shared.some((m) => m.owner === selectedWorkspace) && (
-                <option value={selectedWorkspace}>Shared workspace</option>
-              )}
-            {team.shared.map((m) => (
-              <option key={m.owner} value={m.owner}>
-                {m.label} · {m.role}
-              </option>
-            ))}
-          </select>
+            onChange={switchWorkspace}
+          />
         )}
         <small>WORKSPACE</small>
         {names.map(([p, Icon]) => {

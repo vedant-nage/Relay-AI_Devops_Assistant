@@ -275,7 +275,16 @@ export default function Auth({
               {mode === "register" && session.invite && (
                 <label>
                   Invitation code
-                  <Input autoComplete="off" {...register("invite")} />
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    aria-describedby="invite-help"
+                    {...register("invite")}
+                  />
+                  <span id="invite-help" className="invite-help">
+                    Private beta: request a code from your Relay administrator.
+                    It is not sent automatically by email.
+                  </span>
                   {fieldError("invite")}
                 </label>
               )}

@@ -184,6 +184,23 @@ const { once } = require("node:events");
       path: require("node:os").tmpdir() + "/relay-dashboard-dark.png",
       fullPage: false,
     });
+    await page.getByRole("button", { name: "Choose workspace" }).click();
+    await page
+      .getByRole("button", { name: "My workspace", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "My workspace", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Choose workspace" })
+        .getAttribute("aria-expanded"),
+      "false",
+    );
     await page.getByRole("button", { name: "Color theme" }).click();
     await page.getByRole("button", { name: "Light", exact: true }).click();
     assert.equal(

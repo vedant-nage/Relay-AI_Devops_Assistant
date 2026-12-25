@@ -16,6 +16,7 @@ const source = buildSync({
       export {Landing, Header, Footer, ProductDemo} from "./src/public/Landing";
       export {Overview} from "./src/Overview";
       export {Onboarding} from "./src/Onboarding";
+      export {workspaceOptions, default as WorkspaceMenu} from "./src/WorkspaceMenu";
     `,
     resolveDir: path.resolve(__dirname, ".."),
     loader: "ts",
@@ -46,6 +47,8 @@ const {
   ProductDemo,
   Overview,
   Onboarding,
+  workspaceOptions,
+  WorkspaceMenu,
 } = compiled.exports;
 const h = React.createElement;
 const noop = () => {};
@@ -237,4 +240,26 @@ test("overview renders actual inventory and empty/partial states, not mock produ
   assert.match(unavailable, /Some connections unavailable/);
   queryClient.clear();
   delete global.location;
+});
+
+test("workspace switcher preserves accessible personal/shared choices without native select", () => {
+  const shared = [{ owner: "team-a", label: "Team A", role: "viewer" }];
+  assert.deepEqual(workspaceOptions(shared, ""), [
+    { value: "", label: "My workspace" },
+    { value: "team-a", label: "Team A · viewer" },
+  ]);
+  assert.deepEqual(
+    workspaceOptions(shared, "pending-team").map((o) => o.value),
+    ["", "pending-team", "team-a"],
+  );
+  assert.deepEqual(
+    workspaceOptions(shared, "team-a").map((o) => o.value),
+    ["", "team-a"],
+  );
+  const html = render(
+    h(WorkspaceMenu, { shared, value: "team-a", onChange: noop }),
+  );
+  assert.match(html, /aria-label="Choose workspace"/);
+  assert.match(html, /Team A · viewer/);
+  assert.doesNotMatch(html, /<select/);
 });

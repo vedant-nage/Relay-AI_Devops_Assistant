@@ -1589,3 +1589,90 @@ td.resourceDetail {
     font-size: 13px;
   }
 }
+
+/* Keep navigation scrollable without the heavy native scrollbar or accent tint. */
+.shell > aside,
+.workspace-options {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.shell > aside:hover,
+.workspace-options:hover {
+  scrollbar-color: var(--mute) transparent;
+}
+.shell > aside::-webkit-scrollbar,
+.workspace-options::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.shell > aside::-webkit-scrollbar-track,
+.workspace-options::-webkit-scrollbar-track {
+  background: transparent;
+}
+.shell > aside::-webkit-scrollbar-thumb,
+.workspace-options::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+}
+.shell > aside::-webkit-scrollbar-button,
+.workspace-options::-webkit-scrollbar-button {
+  display: none;
+}
+.workspace-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.shell > aside .workspace-trigger {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  justify-content: space-between;
+  color: var(--ink);
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.workspace-trigger span,
+.workspace-options button span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  white-space: nowrap;
+}
+.workspace-trigger svg,
+.workspace-options svg {
+  flex-shrink: 0;
+}
+.workspace-options {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+}
+.shell > aside .workspace-options button {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--ink);
+  font-size: 12px;
+  padding: 7px 8px;
+  min-height: 32px;
+  gap: 7px;
+}
+.shell > aside .workspace-options button:hover,
+.shell > aside .workspace-options button:focus-visible,
+.shell > aside .workspace-options button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.workspace-check {
+  margin-left: auto;
+}

@@ -195,3 +195,7 @@ Feedback summary: developers described manually joining logs by request ID, shor
 - Verification: see final local test counts below; no live Render deployment or real SMTP/Atlas write tests performed. Browser launch blocked by missing Chromium executable in this environment; browser smoke assertions are not yet verified. Operator must configure allowed hostname and optionally enable background checks. Free instance sleep prevents reliable 24/7 monitoring. Website health checks remain owner-only.
 
 Final local checks: 151/151 backend tests and 7/7 frontend tests passed; TypeScript/Vite production build passed (existing large-bundle warning). Tracked-file credential pattern scan passed over 210 files; this is not a new full-history credential audit. Browser smoke launch failed before navigation because the Chromium binary was missing. No paid resources or deployment changes were made.
+
+## 2026-12-25 — Workspace selector and signup clarity
+
+Replaced the native workspace selector with a neutral, keyboard-operable menu retaining personal/shared options and existing workspace-switch API behavior. Added thin theme-matched scrollbars without removing scroll access. The registration invite input is masked and explains the administrator-provided private-beta code; backend invite enforcement is unchanged. Frontend 8/8 tests and TypeScript/Vite production build passed (existing large-bundle warning). Browser smoke updated to exercise workspace selection and Escape dismissal. Live verification remains pending until deployment.
