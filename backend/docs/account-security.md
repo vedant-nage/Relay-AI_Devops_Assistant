@@ -3,13 +3,13 @@
 Relay uses its existing scrypt password authentication and server-side sessions.
 There is no external identity-provider subscription.
 
-## SMTP setup
+## Email provider setup
 
-Email is disabled for local development unless SMTP is configured. A public
-configuration (`PUBLIC_ORIGIN`) or configured SMTP requires verification by
+Email is disabled for local development unless an email provider is configured. A public
+configuration (`PUBLIC_ORIGIN`) or a configured email provider requires verification by
 default; explicitly setting `REQUIRE_EMAIL_VERIFICATION=false` disables the
 verification gate for a private development deployment. If verification is
-required and SMTP is absent, the API refuses to start instead of silently
+required and email delivery is absent, the API refuses to start instead of silently
 allowing new unverified accounts.
 
 Set these server-side values in the private environment (never commit .env):
@@ -23,6 +23,29 @@ MAIL_FROM=relay@example.invalid
 MAIL_LINK_ORIGIN=https://relay.example.invalid
 REQUIRE_EMAIL_VERIFICATION=true
 ```
+
+
+### Brevo HTTPS option
+
+On hosts with restricted outbound SMTP ports, configure the transactional email
+API instead. Create a Brevo API key (not an SMTP password) and enter it only in
+the server's secret environment. Use an existing verified sender and trusted
+Relay URL.
+
+```dotenv
+MAIL_PROVIDER=brevo
+BREVO_API_KEY=
+MAIL_FROM=relay@example.invalid
+MAIL_LINK_ORIGIN=https://relay.example.invalid
+```
+
+The default remains `MAIL_PROVIDER=smtp`. Brevo uses the fixed HTTPS endpoint
+with a bounded request timeout and no redirects. Provider acceptance does not
+prove inbox delivery. Verify both account verification and password reset with
+your own inbox before enabling mandatory verification or removing INVITE_CODE.
+Do not share the API key or password-reset links.
+
+### SMTP option
 
 Use your own sender and SMTP provider. Port 465 uses implicit TLS; other ports
 require STARTTLS and certificate validation. MAIL_LINK_ORIGIN must be a trusted
@@ -58,7 +81,7 @@ by the test suite.
   suspect connectors and review infrastructure access after account recovery.
 
 The current shared mail service uses a bounded, best-effort in-memory queue
-and TLS SMTP. It does not persist queued jobs through a restart; failed or
+and either TLS SMTP or Brevo HTTPS. It does not persist queued jobs through a restart; failed or
 dropped emails can be requested again. Durable delivery, retry backoff and
 incident email notifications are planned for Phase 5C. An accepted reset request
 is not a guarantee of email delivery. For a public launch configure provider-side
@@ -66,13 +89,13 @@ quota, deliverability (sender verification, SPF/DKIM), monitoring and abuse cont
 
 Run `npm --prefix backend test` to test verification, expiry, replay,
 concurrent redemption, session invalidation, account isolation and email
-configuration with simulated delivery. The SMTP provider itself must still
+configuration with simulated delivery. The selected email provider itself must still
 be configured and tested before public use.
 
-## Live SMTP smoke test (your own inbox)
+## Live email smoke test (your own inbox)
 
 From the repository's backend directory, with Node 24+, install dependencies
-with `npm ci`, set the private SMTP variables above in `.env`, then run
+with `npm ci`, set the private variables for the selected provider above in `.env`, then run
 `npm run verify:account-email`. It sends test emails only to your configured
 MAIL_FROM inbox and uses a disposable in-memory account/database, no external
 infrastructure, no AI, and no production data. Copy fresh verification and reset

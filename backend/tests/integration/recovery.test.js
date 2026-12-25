@@ -11,19 +11,39 @@ const email = "person@example.invalid",
   password = "initial-password-123",
   verifiedPassword = "verified-password-456",
   updatedPassword = "updated-password-789";
-async function fixture(t, env = {}, mail = true) {
+async function fixture(t, env = {}, mail = true, brevo = false) {
   const out = [];
   const app = await createApp(
-    { ...cfg, ...env },
+    {
+      ...cfg,
+      ...env,
+      ...(brevo
+        ? { MAIL_PROVIDER: "brevo", BREVO_API_KEY: "fixture-only" }
+        : {}),
+    },
     undefined,
     undefined,
-    mail
+    mail && !brevo
       ? {
           async sendMail(message) {
             out.push(message);
           },
         }
       : undefined,
+    brevo
+      ? {
+          emailFetch: async (url, opts) => {
+            assert.equal(url, "https://api.brevo.com/v3/smtp/email");
+            const payload = JSON.parse(opts.body);
+            out.push({
+              text: payload.textContent,
+              subject: payload.subject,
+              to: { address: payload.to[0].email },
+            });
+            return new Response(null, { status: 201 });
+          },
+        }
+      : {},
   );
   const server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
@@ -435,4 +455,23 @@ test("profile updates reject identity changes, invalid fields, markup and demo a
   assert.deepEqual((await b("session")).user, second);
   await a("auth/profile", valid, 200, "PATCH");
   assert.deepEqual((await b("session")).user, second);
+});
+
+test("Brevo HTTPS transport supports verification and password recovery end to end", async (t) => {
+  const { client, message } = await fixture(t, {}, true, true);
+  const a = client();
+  await a("auth/register", credentials, 202);
+  await a(
+    "auth/verify-email",
+    change(await message("verify"), verifiedPassword),
+  );
+  await a("auth/login", { email, password: verifiedPassword });
+  await a("auth/forgot-password", { email }, 202);
+  await a("auth/reset-password", change(await message("reset")));
+  assert.equal((await a("session")).user, null);
+  await a("auth/login", { email, password: verifiedPassword }, 401);
+  assert.equal(
+    (await a("auth/login", { email, password: updatedPassword })).emailVerified,
+    true,
+  );
 });

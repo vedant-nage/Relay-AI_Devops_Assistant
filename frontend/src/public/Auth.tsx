@@ -339,9 +339,17 @@ export default function Auth({
               )}
             </>
           ) : (
-            <p className="auth-switch">
-              <Link to="/login">Back to sign in</Link>
-            </p>
+            <>
+              {mode === "forgot" && session.emailEnabled && (
+                <p className="auth-switch">
+                  Haven't verified your email?{" "}
+                  <Link to="/resend">Resend verification email</Link>
+                </p>
+              )}
+              <p className="auth-switch">
+                <Link to="/login">Back to sign in</Link>
+              </p>
+            </>
           )}
         </div>
       </section>

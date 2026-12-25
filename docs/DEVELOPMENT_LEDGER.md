@@ -203,3 +203,9 @@ Replaced the native workspace selector with a neutral, keyboard-operable menu re
 ## 2026-12-25 — Browser tab branding
 
 Added the existing three-chevron Relay mark as a monochrome SVG favicon and referenced it in the common app HTML, preserving the existing title. Vite emits a versioned asset; the standalone preview embeds the icon and inlines the correct stylesheet. Eight frontend tests, Vite production build and explicit generated asset/preview assertions passed.
+
+## 2026-12-25 — Email delivery and account recovery
+
+Added explicit Brevo HTTPS transactional email transport as an alternative to existing SMTP for hosts with restricted SMTP egress. Fixed provider destination, no redirects, bounded timeout, sanitized errors, existing sender/origin validation and durable incident message identifiers retained. Credential redaction and tracked-file scanner cover BREVO_API_KEY. No new dependencies. Added a direct resend-verification link on Forgot password; existing verified-email recovery, legacy current-password proof, invitation gates and session revocation remain intact. Updated account-security setup and disposable email smoke scripts.
+
+Local verification: 154/154 backend tests (including mocked Brevo verification/reset lifecycle, request constraints and sanitized failures), 8/8 frontend tests, 5/5 secret-scanner tests, tracked-file scan of 212 files, and production build passed (existing bundle-size warning). Actual provider acceptance and inbox delivery remain unverified; keep the staging invite gate until both verification and recovery are demonstrated. No live credentials or paid services used in tests.

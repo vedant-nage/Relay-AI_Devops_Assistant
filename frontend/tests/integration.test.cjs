@@ -172,6 +172,20 @@ test("landing and auth render product preview, actual auth links, and tokenless 
   assert.match(auth, /Invitation code/);
   assert.match(auth, /Create account/);
   assert.doesNotMatch(auth, /Simulate email verification/);
+  const forgot = render(
+    h(Auth, {
+      mode: "forgot",
+      session: { emailEnabled: true },
+      accountLink: null,
+      notice: "",
+      onLogin: noop,
+      onNotice: noop,
+      onAccountLinkDone: noop,
+    }),
+    "/forgot",
+  );
+  assert.match(forgot, /href="\/resend"/);
+  assert.match(forgot, /Resend verification email/);
   const reset = render(
     h(Auth, {
       mode: "reset",

@@ -46,6 +46,7 @@ function createSecretFilter(env = {}) {
     "INVITE_CODE",
     "MONGO_URL",
     "SMTP_PASSWORD",
+    "BREVO_API_KEY",
     "SMTP_USER",
   ])
     add(env[key]);

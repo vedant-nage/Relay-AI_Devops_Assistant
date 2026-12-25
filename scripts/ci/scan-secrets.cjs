@@ -18,7 +18,7 @@ const rules = [
   ["Slack token", /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/],
   [
     "Nonempty credential environment assignment",
-    /^\s*(?:AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|GITHUB_TOKEN|GROQ_API_KEY|OPENAI_API_KEY|SMTP_PASSWORD|MONGO_ROOT_PASSWORD|MONGO_APP_PASSWORD|QDRANT_API_KEY|INVITE_CODE)[ \t]*=[ \t]*["']?[^\s"'#\$<][^\r\n]*$/im,
+    /^\s*(?:AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|GITHUB_TOKEN|GROQ_API_KEY|OPENAI_API_KEY|SMTP_PASSWORD|BREVO_API_KEY|MONGO_ROOT_PASSWORD|MONGO_APP_PASSWORD|QDRANT_API_KEY|INVITE_CODE)[ \t]*=[ \t]*["']?[^\s"'#\$<][^\r\n]*$/im,
   ],
   [
     "Private key material",
