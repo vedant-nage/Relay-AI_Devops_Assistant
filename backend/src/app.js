@@ -177,8 +177,17 @@ async function createApp(
   app.use("/api", (_req, res) =>
     res.status(404).json({ error: "Unknown operation." }),
   );
-  app.use(
-    express.static(require("node:path").join(__dirname, "../../frontend/dist")),
+  const frontend = require("node:path").join(__dirname, "../../frontend/dist");
+  app.use(express.static(frontend));
+  // Only known frontend routes receive the SPA shell. Unknown API requests
+  // and missing static assets must never become successful HTML responses.
+  app.get(
+    /^\/(?:login|register|forgot|resend|reset|verify|demo|app\/(?:overview|applications|infrastructure|monitoring|incidents|deployments|assistant|docker|kubernetes|integrations|approvals|activity|notifications|team|settings|onboarding))$/,
+    (_req, res, next) => {
+      res.sendFile("index.html", { root: frontend }, (error) => {
+        if (error) next(error);
+      });
+    },
   );
   app.use(handleError);
   return app;

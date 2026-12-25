@@ -8,6 +8,7 @@ import RoleMenu from "./RoleMenu";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  BrowserRouter,
   HashRouter,
   useLocation,
   useNavigate,
@@ -23,7 +24,14 @@ import { api, workspaceSelection } from "./api";
 import { useRelayTheme } from "./theme";
 import { Header, Footer, Landing, ProductDemo } from "./public/Landing";
 import Auth from "./public/Auth";
-import { allowedPage, pageFor, pathFor, parseAccountLink } from "./navigation";
+import {
+  allowedPage,
+  pageFor,
+  parseAccountLink,
+  legacyRoute,
+  routeUrl,
+  dashboardPath,
+} from "./navigation";
 import { Overview } from "./Overview";
 import { Onboarding } from "./Onboarding";
 import { Globe, GitBranch, Users } from "lucide-react";
@@ -63,12 +71,12 @@ import "@fontsource-variable/inter";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./style.css";
 import "./public/public.css";
+const offlinePreview = Boolean(window.relayPreview);
 function switchWorkspace(id) {
   const url = new URL(location.href);
   if (id) url.searchParams.set("workspace", id);
   else url.searchParams.delete("workspace");
-  url.hash = "#/app/overview";
-  location.assign(url);
+  location.assign(routeUrl(url, "/app/overview", offlinePreview));
 }
 const names = [
   ["Overview", LayoutGrid],
@@ -711,8 +719,10 @@ function Desk({
     : "Overview";
   effect(() => {
     if (!loading && requestedPage !== page)
-      navigate(pathFor(page), { replace: true });
-  }, [loading, requestedPage, page, navigate]);
+      navigate(dashboardPath(page, selectedWorkspace, offlinePreview), {
+        replace: true,
+      });
+  }, [loading, requestedPage, page, navigate, selectedWorkspace]);
   const [thread, setThread] = state("main");
   const link = links.find((l) => l._id === selected) || links[0];
   async function refresh(full = true) {
@@ -797,7 +807,7 @@ function Desk({
   function nav(p) {
     if (p === "Monitoring") setInitial(null);
     trace(null);
-    navigate(pathFor(p));
+    navigate(dashboardPath(p, selectedWorkspace, offlinePreview));
     toggle(false);
     fail("");
     notify("");
@@ -1609,17 +1619,17 @@ function Desk({
   );
 }
 const initialAccountLink = parseAccountLink(window.location.hash);
-if (initialAccountLink) {
-  // Read the email token once, then remove it from the URL before the router
-  // mounts. It stays in memory only, never in browser storage or route params.
-  window.history.replaceState(
-    null,
-    "",
-    window.location.pathname +
-      window.location.search +
-      "#/" +
-      initialAccountLink.action,
+const oldRoute = !offlinePreview && legacyRoute(window.location.hash);
+if (initialAccountLink || oldRoute) {
+  // Old bookmarked hash routes keep their workspace query. Email secrets are
+  // read once and removed before mounting the router, never sent in a path.
+  const url = routeUrl(
+    new URL(window.location.href),
+    initialAccountLink ? "/" + initialAccountLink.action : oldRoute,
+    offlinePreview,
   );
+  if (initialAccountLink) url.searchParams.delete("workspace");
+  window.history.replaceState(null, "", url);
 }
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -1686,7 +1696,16 @@ function App() {
     !accountLink &&
     (path === "/" || authModes.includes(mode))
   )
-    return <Navigate to={postLoginRoute.current} replace />;
+    return (
+      <Navigate
+        to={dashboardPath(
+          pageFor(postLoginRoute.current),
+          workspaceSelection(),
+          offlinePreview,
+        )}
+        replace
+      />
+    );
   if (path.startsWith("/app") && !accountLink) {
     if (!session.user) return <Navigate to="/login" replace />;
     return (
@@ -1708,8 +1727,11 @@ function App() {
           // and avoids the router's authenticated/anonymous redirect race.
           const url = new URL(window.location.href);
           url.searchParams.delete("workspace");
-          url.hash = "#/";
-          window.history.replaceState(null, "", url);
+          window.history.replaceState(
+            null,
+            "",
+            routeUrl(url, "/", offlinePreview),
+          );
           window.location.reload();
         }}
       />
@@ -1753,10 +1775,11 @@ function App() {
     </div>
   );
 }
+const Router = offlinePreview ? HashRouter : BrowserRouter;
 createRoot(document.getElementById("root")).render(
   <QueryClientProvider client={queryClient}>
-    <HashRouter>
+    <Router>
       <App />
-    </HashRouter>
+    </Router>
   </QueryClientProvider>,
 );

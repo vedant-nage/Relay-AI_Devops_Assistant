@@ -56,3 +56,43 @@ export function parseAccountLink(hash: string) {
     ? { action: match[1] as "reset" | "verify", token: match[2] }
     : null;
 }
+
+// Offline file previews retain hash routing. Hosted pages use clean paths.
+const publicPaths = new Set([
+  "/",
+  "/login",
+  "/register",
+  "/forgot",
+  "/resend",
+  "/reset",
+  "/verify",
+  "/demo",
+]);
+export function legacyRoute(hash: string): string | null {
+  if (!hash.startsWith("#/")) return null;
+  const path = hash.slice(1);
+  return publicPaths.has(path) ||
+    pages.some(([slug]) => path === "/app/" + slug)
+    ? path
+    : null;
+}
+
+export function routeUrl(current: URL, path: string, offline = false): URL {
+  const url = new URL(current);
+  if (offline) url.hash = "#" + path;
+  else {
+    url.pathname = path;
+    url.hash = "";
+  }
+  return url;
+}
+
+// In hash routing the workspace query lives outside the router. In browser
+// routing it must follow every dashboard navigation; otherwise a shared
+// workspace silently becomes the owner's personal workspace.
+export function dashboardPath(page: Page, workspace: string, offline = false) {
+  const path = pathFor(page);
+  return !offline && workspace
+    ? path + "?" + new URLSearchParams({ workspace }).toString()
+    : path;
+}

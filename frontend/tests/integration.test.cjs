@@ -39,6 +39,9 @@ const {
   pageFor,
   allowedPage,
   parseAccountLink,
+  legacyRoute,
+  routeUrl,
+  dashboardPath,
   validateApiPath,
   authSchema,
   Landing,
@@ -295,4 +298,53 @@ test("team role selector renders a neutral button, not a native select or submit
     render(h(RoleMenu, { value: "viewer", disabled: true, onChange: noop })),
     /disabled=""/,
   );
+});
+
+test("hosted routes are clean, legacy bookmarks migrate safely, and shared workspace stays selected", () => {
+  for (const name of [
+    "/",
+    "/login",
+    "/register",
+    "/forgot",
+    "/resend",
+    "/reset",
+    "/verify",
+    "/demo",
+    ...pages.map(([slug]) => "/app/" + slug),
+  ]) {
+    assert.equal(legacyRoute("#" + name), name);
+    const old = new URL(
+      "https://relay.example.invalid/?workspace=fixture#" + name,
+    );
+    const migrated = routeUrl(old, name);
+    assert.equal(migrated.pathname, name);
+    assert.equal(migrated.hash, "");
+    assert.equal(migrated.searchParams.get("workspace"), "fixture");
+  }
+  for (const bad of [
+    "#//evil.example.invalid",
+    "#/api/session",
+    "#/app/unknown",
+    "#/login?next=evil",
+    "#verify=" + "a".repeat(64),
+  ])
+    assert.equal(legacyRoute(bad), null);
+  assert.equal(
+    dashboardPath("Monitoring", "team-id"),
+    "/app/monitoring?workspace=team-id",
+  );
+  assert.equal(dashboardPath("Overview", ""), "/app/overview");
+  assert.equal(dashboardPath("Monitoring", "team-id", true), "/app/monitoring");
+  const offline = routeUrl(
+    new URL("file:///tmp/Relay-preview.html"),
+    "/app/overview",
+    true,
+  );
+  assert.equal(offline.pathname, "/tmp/Relay-preview.html");
+  assert.equal(offline.hash, "#/app/overview");
+  const email = routeUrl(
+    new URL("https://relay.example.invalid/#verify=" + "a".repeat(64)),
+    "/verify",
+  );
+  assert.equal(email.href, "https://relay.example.invalid/verify");
 });
