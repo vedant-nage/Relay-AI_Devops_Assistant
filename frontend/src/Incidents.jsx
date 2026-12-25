@@ -252,6 +252,7 @@ export default function Incidents({ links, api, view = "Incidents" }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  setResults(null);
                   work(async () =>
                     setResults(await api(path + "/search", { query })),
                   );
