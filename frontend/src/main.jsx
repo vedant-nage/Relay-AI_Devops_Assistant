@@ -4,6 +4,7 @@ import Incidents from "./Incidents";
 import Websites from "./Websites";
 import ThemeMenu from "./ThemeMenu";
 import WorkspaceMenu from "./WorkspaceMenu";
+import RoleMenu from "./RoleMenu";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -601,13 +602,7 @@ function TeamSettings({ user, team, reload }) {
             onChange={(e) => setLabel(e.target.value)}
           />
         </label>
-        <label>
-          Role
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="viewer">Viewer</option>
-            <option value="analyst">Analyst</option>
-          </select>
-        </label>
+        <RoleMenu value={role} onChange={setRole} disabled={busy} />
         <button className="primary" disabled={busy}>
           Grant / update access
         </button>
@@ -1633,6 +1628,7 @@ function App() {
   const [theme, setTheme] = useRelayTheme();
   const [loginNotice, setLoginNotice] = state("");
   const [accountLink, setAccountLink] = state(initialAccountLink);
+  const postLoginRoute = useRef("/app/overview");
   const location = useLocation(),
     navigate = useNavigate(),
     cache = useQueryClient();
@@ -1643,6 +1639,9 @@ function App() {
   });
   const session = sessionQuery.data;
   const path = location.pathname;
+  effect(() => {
+    if (path.startsWith("/app")) postLoginRoute.current = "/app/overview";
+  }, [path]);
   const authModes = [
     "login",
     "register",
@@ -1687,7 +1686,7 @@ function App() {
     !accountLink &&
     (path === "/" || authModes.includes(mode))
   )
-    return <Navigate to="/app/overview" replace />;
+    return <Navigate to={postLoginRoute.current} replace />;
   if (path.startsWith("/app") && !accountLink) {
     if (!session.user) return <Navigate to="/login" replace />;
     return (
@@ -1737,10 +1736,12 @@ function App() {
             clearWorkspace();
             setLoginNotice("");
             setAccountLink(null);
+            // Let the authenticated-route redirect own navigation. Updating the
+            // session cache and navigating independently can race on registration.
+            postLoginRoute.current = registered
+              ? "/app/onboarding"
+              : "/app/overview";
             updateUser(user);
-            navigate(registered ? "/app/onboarding" : "/app/overview", {
-              replace: true,
-            });
           }}
         />
       ) : path === "/demo" ? (

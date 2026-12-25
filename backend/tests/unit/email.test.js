@@ -191,7 +191,10 @@ test("Brevo API uses a fixed HTTPS endpoint, bounded request, explicit provider,
   await mail.close();
 });
 
-test("Brevo rejected requests and network failures never leak response bodies, secrets or recipients", async () => {
+test("Brevo rejected requests and network failures never leak response bodies, secrets or recipients", async (t) => {
+  const logs = [];
+  t.mock.method(console, "info", (...parts) => logs.push(parts.join(" ")));
+  t.mock.method(console, "warn", (...parts) => logs.push(parts.join(" ")));
   const env = {
     MAIL_PROVIDER: "brevo",
     BREVO_API_KEY: "fixture-private-value",
@@ -226,4 +229,10 @@ test("Brevo rejected requests and network failures never leak response bodies, s
     message: "Brevo delivery request failed",
   });
   await failed.close();
+  assert.match(logs.join("\n"), /HTTP 401/);
+  assert.match(logs.join("\n"), /HTTPS request failed/);
+  assert.doesNotMatch(
+    logs.join("\n"),
+    /fixture-private-value|one-time-link|owner@example.invalid/,
+  );
 });

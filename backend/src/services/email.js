@@ -42,18 +42,23 @@ function brevoTransport(key, request) {
           }),
         });
       } catch {
+        console.warn("[relay-mail] Brevo HTTPS request failed");
         throw Error("Brevo delivery request failed");
       }
       // Never retain the response body (may contain provider-specific details).
       try {
         await response.body?.cancel();
       } catch {}
-      if (response.status !== 201)
-        throw Error(
-          "Brevo delivery rejected (HTTP " +
-            (Number.isInteger(response.status) ? response.status : "unknown") +
-            ")",
+      if (response.status !== 201) {
+        const status = Number.isInteger(response.status)
+          ? response.status
+          : "unknown";
+        console.warn(
+          "[relay-mail] Brevo delivery rejected (HTTP " + status + ")",
         );
+        throw Error("Brevo delivery rejected (HTTP " + status + ")");
+      }
+      console.info("[relay-mail] Brevo accepted message (HTTP 201)");
     },
   };
 }
@@ -93,8 +98,10 @@ function createEmail(env, injectedTransport, request = fetch) {
   )
     throw Error("Set a trusted MAIL_LINK_ORIGIN");
   let transport = injectedTransport;
-  if (!transport && provider === "brevo")
+  if (!transport && provider === "brevo") {
     transport = brevoTransport(env.BREVO_API_KEY, request);
+    console.info("[relay-mail] Brevo HTTPS transport configured");
+  }
   if (!transport) {
     const port = Number(env.SMTP_PORT || 587);
     if (

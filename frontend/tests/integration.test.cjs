@@ -17,6 +17,7 @@ const source = buildSync({
       export {Overview} from "./src/Overview";
       export {Onboarding} from "./src/Onboarding";
       export {workspaceOptions, default as WorkspaceMenu} from "./src/WorkspaceMenu";
+      export {default as RoleMenu} from "./src/RoleMenu";
     `,
     resolveDir: path.resolve(__dirname, ".."),
     loader: "ts",
@@ -49,6 +50,7 @@ const {
   Onboarding,
   workspaceOptions,
   WorkspaceMenu,
+  RoleMenu,
 } = compiled.exports;
 const h = React.createElement;
 const noop = () => {};
@@ -276,4 +278,21 @@ test("workspace switcher preserves accessible personal/shared choices without na
   assert.match(html, /aria-label="Choose workspace"/);
   assert.match(html, /Team A · viewer/);
   assert.doesNotMatch(html, /<select/);
+});
+
+test("team role selector renders a neutral button, not a native select or submit", () => {
+  for (const [value, name] of [
+    ["viewer", "Viewer"],
+    ["analyst", "Analyst"],
+  ]) {
+    const html = render(h(RoleMenu, { value, onChange: noop }));
+    assert.match(html, new RegExp('aria-label="Role: ' + name + '"'));
+    assert.match(html, /type="button"/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /<select/);
+  }
+  assert.match(
+    render(h(RoleMenu, { value: "viewer", disabled: true, onChange: noop })),
+    /disabled=""/,
+  );
 });

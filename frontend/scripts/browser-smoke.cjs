@@ -201,8 +201,40 @@ const { once } = require("node:events");
         .getAttribute("aria-expanded"),
       "false",
     );
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Team", exact: true })
+      .click();
+    const role = page.getByRole("button", { name: /^Role:/ });
+    await role.click();
+    await page.getByRole("button", { name: "Viewer", exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Viewer", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.equal(await role.getAttribute("aria-label"), "Role: Analyst");
+    await role.click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Analyst", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(await role.getAttribute("aria-expanded"), "false");
     await page.getByRole("button", { name: "Color theme" }).click();
     await page.getByRole("button", { name: "Light", exact: true }).click();
+    await role.click();
+    await page.getByRole("button", { name: "Viewer", exact: true }).click();
+    assert.equal(await role.getAttribute("aria-label"), "Role: Viewer");
+    await page
+      .locator("aside")
+      .getByRole("button", { name: "Overview", exact: true })
+      .click();
     assert.equal(
       await page
         .locator("html")

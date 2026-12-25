@@ -1676,3 +1676,67 @@ td.resourceDetail {
 .workspace-check {
   margin-left: auto;
 }
+
+/* Team roles use the same neutral surface and selection treatment as workspaces. */
+.role-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0;
+}
+.role-field label {
+  margin: 0;
+}
+.role-menu {
+  position: relative;
+  width: 150px;
+  max-width: 100%;
+}
+.role-trigger,
+.role-options button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.role-trigger {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+}
+.role-options {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+}
+.role-options button {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+}
+.role-options button:hover,
+.role-options button:focus-visible,
+.role-options button[aria-pressed="true"] {
+  background: var(--soft);
+}
+.role-menu button:focus-visible {
+  outline: 2px solid var(--mute);
+  outline-offset: -2px;
+}
+.role-menu svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
