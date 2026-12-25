@@ -92,7 +92,10 @@ async function database(env) {
       col.find({ type: "workspace-member", memberId: id }).limit(100).toArray();
     stagedAlerts = (n) =>
       col
-        .find({ type: "incident-state", "outbox.0": { $exists: true } })
+        .find({
+          type: { $in: ["incident-state", "website-monitor"] },
+          "outbox.0": { $exists: true },
+        })
         .sort({ _id: 1 })
         .limit(n)
         .toArray();
@@ -189,7 +192,7 @@ async function database(env) {
     stagedAlerts = (n) =>
       db
         .prepare(
-          "SELECT id,owner,type,time,doc FROM docs WHERE type='incident-state' AND json_array_length(doc,'$.outbox')>0 ORDER BY id LIMIT ?",
+          "SELECT id,owner,type,time,doc FROM docs WHERE type IN ('incident-state','website-monitor') AND json_array_length(doc,'$.outbox')>0 ORDER BY id LIMIT ?",
         )
         .all(n)
         .map(unpack);
@@ -230,9 +233,9 @@ async function database(env) {
       unpack(
         db
           .prepare(
-            "DELETE FROM docs WHERE id=? AND owner=? AND type=? RETURNING id,owner,type,time,doc",
+            "DELETE FROM docs WHERE id=? AND owner=? AND type=? AND (? IS NULL OR json_extract(doc,'$.rev')=?) RETURNING id,owner,type,time,doc",
           )
-          .get(q._id, q.owner, q.type),
+          .get(q._id, q.owner, q.type, q.rev ?? null, q.rev ?? null),
       );
     replace = (q, x) =>
       db
@@ -273,6 +276,15 @@ async function database(env) {
         page(owner, identity(type), after === "" ? "" : identity(after), n),
       remove: (type, id) =>
         take({ _id: identity(id), owner, type: identity(type) }),
+      removeIf: (row) =>
+        row?.owner === owner
+          ? take({
+              _id: identity(row._id),
+              owner,
+              type: identity(row.type),
+              rev: identity(row.rev),
+            })
+          : null,
       update: async (row, patch) => {
         if (row?.owner !== owner) return 0;
         if (

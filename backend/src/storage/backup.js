@@ -227,7 +227,7 @@ function sanitizeRestoredDocument(doc, now = Date.now()) {
   if (doc.type === "incident-state" && doc.connectionEvent === true)
     return null;
   if (
-    doc.type === "incident-state" &&
+    ["incident-state", "website-monitor"].includes(doc.type) &&
     Array.isArray(doc.outbox) &&
     doc.outbox.length
   )

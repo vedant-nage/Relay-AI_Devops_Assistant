@@ -195,15 +195,16 @@ async function configure(space, link, url, env) {
           },
   );
 }
-function createAppPoller(db, env, requireVerified) {
+function createAppPoller(db, env, requireVerified, check = probe) {
   let timer,
     running,
     stopped = false,
     accountCursor = "",
     monitorCursor = "",
+    monitorType = "app-monitor",
     account;
   const root = db.scope("auth");
-  async function tick() {
+  async function scan() {
     for (
       let scanned = 0, calls = 0;
       !stopped && scanned < 20 && calls < 5;
@@ -217,6 +218,7 @@ function createAppPoller(db, env, requireVerified) {
         }
         accountCursor = account._id;
         monitorCursor = "";
+        monitorType = "app-monitor";
       }
       const fresh = await root.get("account", account._id);
       if (!fresh?.user?.id || (requireVerified && !fresh.emailVerifiedAt)) {
@@ -224,33 +226,53 @@ function createAppPoller(db, env, requireVerified) {
         continue;
       }
       const space = db.scope(fresh.user.id);
-      const [monitor] = await space.page("app-monitor", monitorCursor, 1);
+      const [monitor] = await space.page(monitorType, monitorCursor, 1);
       if (!monitor) {
-        account = null;
+        if (monitorType === "app-monitor") {
+          monitorType = "website-monitor";
+          monitorCursor = "";
+        } else account = null;
         continue;
       }
       monitorCursor = monitor._id;
       if (monitor.nextAt > Date.now()) continue;
       calls++;
-      await runMonitor(space, monitor, env);
+      if (monitorType === "website-monitor")
+        await require("./websites").runWebsite(
+          space,
+          monitor,
+          env,
+          fresh,
+          check,
+        );
+      else await runMonitor(space, monitor, env, check);
     }
+  }
+  function tick() {
+    if (
+      stopped ||
+      !env.APP_HEALTH_HOSTS ||
+      env.APP_HEALTH_BACKGROUND !== "true"
+    )
+      return Promise.resolve();
+    if (!running)
+      running = scan().finally(() => {
+        running = null;
+      });
+    return running;
   }
   if (env.APP_HEALTH_HOSTS && env.APP_HEALTH_BACKGROUND === "true") {
     timer = setInterval(() => {
-      if (!running && !stopped)
-        running = tick()
-          .catch(() => {})
-          .finally(() => {
-            running = null;
-          });
+      tick().catch(() => {});
     }, 15000);
     timer.unref();
   }
   return {
+    tick,
     async close() {
       stopped = true;
       clearInterval(timer);
-      await running;
+      await running?.catch(() => {});
     },
   };
 }

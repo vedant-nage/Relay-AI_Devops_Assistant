@@ -1407,3 +1407,185 @@ td.resourceDetail {
     font-size: 25px;
   }
 }
+
+/* Neutral theme popover and explicit navigation controls. */
+.sidebar-top {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.shell > aside .sidebar-top .brand {
+  padding-bottom: 8px;
+}
+.shell > aside .sidebar-close {
+  padding: 6px;
+  min-height: 32px;
+  align-self: flex-start;
+}
+.nav-toggle {
+  flex-shrink: 0;
+}
+.dashboard-theme-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.dashboard-theme-menu > button {
+  padding: 6px 9px;
+  font-size: 12px;
+  gap: 7px;
+}
+.theme-options {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 140px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0003;
+  z-index: 10;
+}
+.theme-options button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  padding: 8px;
+  background: transparent;
+  font-size: 13px;
+  gap: 8px;
+}
+.theme-options button:hover,
+.theme-options button:focus-visible,
+.theme-options button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+.theme-check {
+  margin-left: auto;
+}
+@media (min-width: 991px) {
+  .shell.nav-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell.nav-collapsed > aside,
+  .shell > .cover {
+    display: none;
+  }
+}
+.websites {
+  display: grid;
+  gap: 16px;
+}
+.website-heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.website-heading h2 {
+  margin: 0;
+}
+.website-heading p,
+.website-card p,
+.website-form p,
+.website-note {
+  color: var(--mute);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.website-card,
+.website-form {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.website-card h3,
+.website-form h3 {
+  margin: 0;
+}
+.website-card .website-url {
+  overflow-wrap: anywhere;
+}
+.website-card .row > div {
+  min-width: 0;
+}
+.website-status {
+  text-transform: capitalize;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.website-status.healthy {
+  color: var(--good);
+}
+.website-status.failed {
+  color: var(--bad);
+}
+.website-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.website-metrics > div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 5px;
+}
+.website-metrics small {
+  color: var(--mute);
+  font-size: 11px;
+}
+.website-metrics strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.website-history {
+  display: flex;
+  gap: 3px;
+  height: 25px;
+}
+.website-history span {
+  flex: 1;
+  max-width: 14px;
+  border-radius: 3px;
+  background: var(--mute);
+}
+.website-history .healthy {
+  background: var(--good);
+}
+.website-history .failed {
+  background: var(--bad);
+}
+.website-actions {
+  flex-wrap: wrap;
+}
+.website-confirm {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+@media (max-width: 990px) {
+  .shell > aside.shown {
+    width: min(290px, 90vw);
+    height: 100dvh;
+  }
+}
+@media (max-width: 400px) {
+  .website-metrics > div {
+    padding: 7px;
+  }
+  .website-metrics strong {
+    font-size: 13px;
+  }
+}
