@@ -1775,5 +1775,131 @@ td.resourceDetail {
   border-radius: 6px;
   font-size: 12px;
 }
-.connector-setup code { overflow-wrap: anywhere; }
-.connector-setup button { margin: 4px 0 8px; }
+.connector-setup code {
+  overflow-wrap: anywhere;
+}
+.connector-setup button {
+  margin: 4px 0 8px;
+}
+
+/* Shared neutral dropdowns, including portal menus outside scroll containers. */
+.relay-dropdown {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+  position: relative;
+}
+.relay-dropdown > .relay-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text, inherit);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.relay-dropdown-trigger > span,
+.relay-dropdown-popup button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.relay-dropdown svg,
+.relay-dropdown-popup svg {
+  flex-shrink: 0;
+}
+.relay-dropdown-popup {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 4px;
+  background: var(--surface);
+  color: var(--text, inherit);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 8px 30px #0003;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.relay-dropdown-popup button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  min-height: 34px;
+  border: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.relay-dropdown-popup button:hover,
+.relay-dropdown-popup button:focus-visible,
+.relay-dropdown-popup button[aria-pressed="true"] {
+  background: hsl(var(--muted));
+  color: inherit;
+}
+.relay-dropdown-trigger:focus-visible,
+.relay-dropdown-popup button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.relay-dropdown-popup input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  box-sizing: border-box;
+}
+.relay-dropdown-empty {
+  padding: 8px;
+  font-size: 12px;
+}
+.workspace-menu.relay-dropdown {
+  display: flex;
+  width: 100%;
+}
+.dashboard-theme-menu.relay-dropdown {
+  min-width: 95px;
+}
+.demo-workspace .relay-dropdown {
+  flex: 1;
+}
+.docker-scope-editor {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+}
+.docker-scope-list {
+  max-height: 220px;
+  overflow: auto;
+  display: grid;
+  gap: 5px;
+}
+.docker-scope-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.docker-scope-list input {
+  width: auto;
+}

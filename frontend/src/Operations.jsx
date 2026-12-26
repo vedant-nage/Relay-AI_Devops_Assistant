@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import LogAnalysis from "./LogAnalysis";
 import React, { useEffect, useState } from "react";
 import {
@@ -180,7 +181,7 @@ function Chart({ points, metric, minutes, source }) {
 }
 function Source({ links, l, change }) {
   return (
-    <select
+    <Dropdown
       aria-label="Environment"
       value={l._id}
       onChange={(e) => change(e.target.value)}
@@ -190,7 +191,7 @@ function Source({ links, l, change }) {
           {x.name} · {x.kind}
         </option>
       ))}
-    </select>
+    </Dropdown>
   );
 }
 export function Monitoring({ links, snap, api, ask, initial }) {
@@ -254,7 +255,7 @@ export function Monitoring({ links, snap, api, ask, initial }) {
     <>
       <div className="toolsRow">
         <Source links={links} l={l} change={choose} />
-        <select
+        <Dropdown
           aria-label="Resource"
           onChange={(e) => pick(e.target.value)}
           value={r?.id || ""}
@@ -264,7 +265,7 @@ export function Monitoring({ links, snap, api, ask, initial }) {
               {x.name}
             </option>
           ))}
-        </select>
+        </Dropdown>
         <div className="range">
           {ranges.map(([n, title]) => (
             <button

@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import React, { useEffect, useState } from "react";
 
 export default function HostingDeployments({ links, api }) {
@@ -31,13 +32,13 @@ export default function HostingDeployments({ links, api }) {
       </div>
       <label>
         Hosting connection
-        <select value={link._id} onChange={(e) => select(e.target.value)}>
+        <Dropdown value={link._id} onChange={(e) => select(e.target.value)}>
           {links.map((l) => (
             <option key={l._id} value={l._id}>
               {l.name} · {l.kind}
             </option>
           ))}
-        </select>
+        </Dropdown>
       </label>
       <p className="muted">
         Most recent provider-reported deployments. Deployment success is not a

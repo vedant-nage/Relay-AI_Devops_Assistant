@@ -1,3 +1,4 @@
+import Dropdown from "../Dropdown";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -71,50 +72,20 @@ export function ThemeMenu({
   theme: Theme;
   onTheme: (t: Theme) => void;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="theme-wrap">
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label="Change theme"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {theme === "light" ? (
-          <Sun size={18} />
-        ) : theme === "dark" ? (
-          <Moon size={18} />
-        ) : (
-          <Monitor size={18} />
-        )}
-      </Button>
-      {open && (
-        <div className="theme-menu">
-          {(["light", "dark", "system"] as Theme[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                onTheme(t);
-                setOpen(false);
-              }}
-            >
-              {t === "light" ? (
-                <Sun size={16} />
-              ) : t === "dark" ? (
-                <Moon size={16} />
-              ) : (
-                <Monitor size={16} />
-              )}{" "}
-              {t[0].toUpperCase() + t.slice(1)}
-              {t === theme && <Check size={15} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <Dropdown
+      className="theme-wrap"
+      aria-label="Change theme"
+      value={theme}
+      onChange={(e) => onTheme(e.target.value as Theme)}
+    >
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="system">System</option>
+    </Dropdown>
   );
 }
+
 export function Header({
   theme,
   onTheme,
@@ -246,7 +217,7 @@ function DashboardPreview({
                 <Users size={15} />
               )}
             </span>
-            <select
+            <Dropdown
               aria-label="Demo workspace"
               value={space}
               onChange={(e) => {
@@ -264,8 +235,7 @@ function DashboardPreview({
                   ? customName
                   : "OrderFlow team"}
               </option>
-            </select>
-            <ChevronDown size={12} />
+            </Dropdown>
           </label>
           <span className="side-label">Workspace</span>
           {demoTabs.map((t) => (

@@ -1,3 +1,5 @@
+import DockerScope from "./DockerScope";
+import Dropdown from "./Dropdown";
 import { Monitoring, Resources } from "./Operations";
 import Assistant from "./Assistant";
 import Incidents from "./Incidents";
@@ -166,6 +168,7 @@ function Connect({ edit, close, save, busy, err, user }) {
   const [kind, choose] = state(edit.kind || "Docker");
   const [direct, setDirect] = state(false);
   const [code, setCode] = state("");
+  const [scopeMode, setScopeMode] = state("all");
   const paired =
     !direct && ["Docker", "Kubernetes"].includes(kind) && !edit._id;
   const hosted = hostedKinds.includes(kind);
@@ -189,7 +192,11 @@ function Connect({ edit, close, save, busy, err, user }) {
           setReading(true);
           try {
             if (paired) {
-              const result = await api("docker/pair", { name, kind });
+              const result = await api("docker/pair", {
+                name,
+                kind,
+                mode: scopeMode,
+              });
               setCode(result.code);
               return;
             }
@@ -285,6 +292,30 @@ function Connect({ edit, close, save, busy, err, user }) {
             />{" "}
             Use existing direct credentials
           </label>
+        )}
+        {paired && kind === "Docker" && (
+          <>
+            <label>
+              Monitoring scope
+              <Dropdown
+                aria-label="Initial Docker monitoring scope"
+                value={scopeMode}
+                onChange={(e) => {
+                  setScopeMode(e.target.value);
+                  setCode("");
+                }}
+              >
+                <option value="all">All host containers</option>
+                <option value="selected">Selected containers only</option>
+              </Dropdown>
+            </label>
+            {scopeMode === "selected" && (
+              <p>
+                After pairing, choose containers in Integrations. No container
+                telemetry is collected until selected.
+              </p>
+            )}
+          </>
         )}
         {paired ? (
           <p>
@@ -1483,7 +1514,7 @@ function Desk({
                     <div className="panel resources">
                       <div className="row between">
                         <h2>Resources</h2>
-                        <select
+                        <Dropdown
                           aria-label="Filter environments"
                           value={filter}
                           onChange={(e) => filterBy(e.target.value)}
@@ -1494,7 +1525,7 @@ function Desk({
                               {l.name}
                             </option>
                           ))}
-                        </select>
+                        </Dropdown>
                       </div>
                       <div className="scroll">
                         <table>
@@ -1634,6 +1665,13 @@ function Desk({
                           </button>
                           {!user.demo && !sharedWorkspace && (
                             <>
+                              {l.paired && l.kind === "Docker" && (
+                                <DockerScope
+                                  key={l._id}
+                                  link={l}
+                                  onSaved={() => refresh(true)}
+                                />
+                              )}
                               {!l.paired && (
                                 <button onClick={() => connect(l)}>
                                   Replace credentials

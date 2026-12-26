@@ -1,3 +1,4 @@
+const { scopeFor } = require("../providers/docker-scope");
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { hours } = require("../config/session");
@@ -18,6 +19,7 @@ function registerAssistantRoutes(app) {
       "Enter a request up to 1,000 characters.",
     );
     const { agent: rawAgent, link } = await req.link(id);
+    const generation = (await scopeFor(req.space, link)).generation;
     await req.loadCredentialFilter();
     const safeText = (value) => redact(req.scrub(value));
     const agent = {
@@ -34,7 +36,10 @@ function registerAssistantRoutes(app) {
       extra: (type) => step("List " + type, () => rawAgent.extra(type)),
     };
     const recent = (await req.space.all("chat")).filter(
-      (c) => c.link === id && (c.thread || "main") === thread,
+      (c) =>
+        c.link === id &&
+        (c.thread || "main") === thread &&
+        (c.scopeGeneration || "all") === generation,
     );
     const last = recent.find((c) => c.target)?.target;
     const latest = recent.find((c) => c.evidence);
@@ -208,6 +213,11 @@ function registerAssistantRoutes(app) {
       throw e;
     }
     await req.assertSession();
+    ensure(
+      (await scopeFor(req.space, link)).generation === generation,
+      "Monitoring scope changed.",
+      409,
+    );
     const row = await req.space.add(
       "chat",
       req.scrub({
@@ -219,6 +229,7 @@ function registerAssistantRoutes(app) {
         duration: Date.now() - started,
         message: safeText(message),
         link: id,
+        scopeGeneration: generation,
       }),
       uuid(),
       req.user.demo ? hours : 0,
@@ -237,6 +248,13 @@ function registerAssistantRoutes(app) {
   app.post("/api/explain/:id", async (req, res) => {
     const row = await req.space.get("chat", req.params.id);
     ensure(row?.evidence, "No evidence available.", 404);
+    const link = await req.space.get("link", row.link);
+    ensure(
+      (row.scopeGeneration || "all") ===
+        (await scopeFor(req.space, link)).generation,
+      "Evidence outside monitoring scope.",
+      404,
+    );
     ensure(req.ai.stats.provider !== "off", "AI is disabled.");
     await req.loadCredentialFilter();
     await req.assertSession();
@@ -261,8 +279,15 @@ function registerAssistantRoutes(app) {
       );
     }
     await req.assertSession();
+    ensure(
+      (row.scopeGeneration || "all") ===
+        (await scopeFor(req.space, link)).generation,
+      "Monitoring scope changed.",
+      409,
+    );
     await req.space.add("chat", {
       link: row.link,
+      scopeGeneration: row.scopeGeneration || "all",
       thread: row.thread,
       message: "Explain the selected evidence",
       text: redact(req.scrub(text)),

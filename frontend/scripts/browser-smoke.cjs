@@ -570,6 +570,75 @@ async function checkIncidentSearch(page) {
     } finally {
       await teammate.close();
     }
+    // Verify real paired Docker selection and the shared dropdown in a browser.
+    const catalog = [
+      { id: "aaaaaaaaaaaa", name: "scope-api" },
+      { id: "bbbbbbbbbbbb", name: "scope-worker" },
+    ];
+    const { code: scopeCode } = await check("docker/pair", {
+      name: "Browser scoped Docker",
+      mode: "selected",
+    });
+    const { token: scopeToken } = await check("docker/claim", {
+      code: scopeCode,
+      protocol: 2,
+      catalog,
+      rows: [],
+    });
+    const scoped = (await check("state", undefined, "GET")).links.find(
+      (l) => l.name === "Browser scoped Docker",
+    );
+    await page.getByTitle("Refresh", { exact: true }).click();
+    await open("Integrations");
+    await page
+      .getByRole("button", { name: "Manage monitored containers" })
+      .click();
+    await page.getByRole("button", { name: "Docker monitoring scope" }).click();
+    await page
+      .getByRole("button", { name: "Selected containers only", exact: true })
+      .click();
+    await page.getByLabel(/scope-api/).check();
+    await page.getByRole("button", { name: "Save monitoring scope" }).click();
+    const scopeApi = async (path, data) => {
+      const r = await context.request.post(base + "/api/docker/" + path, {
+        headers: {
+          "X-Copilot": "web",
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + scopeToken,
+        },
+        data,
+      });
+      assert.ok(r.ok(), path + " " + r.status());
+      return r.json();
+    };
+    await page
+      .getByRole("button", { name: "Manage monitored containers" })
+      .waitFor();
+    const config = await scopeApi("config", { catalog });
+    assert.deepEqual(config.ids, [catalog[0].id]);
+    await scopeApi("snapshot", {
+      protocol: 2,
+      scopeGeneration: config.generation,
+      rows: catalog.map((c) => ({
+        ...c,
+        state: "running",
+        health: "healthy",
+        logsAvailable: false,
+      })),
+    });
+    await page.getByTitle("Refresh", { exact: true }).click();
+    await open("Overview");
+    await page.getByText("scope-api", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByText("scope-worker", { exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      (await check("links/" + scoped._id, undefined, "GET")).rows.length,
+      1,
+    );
+    await check("links/" + scoped._id, undefined, "DELETE");
+    await page.getByTitle("Refresh", { exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page
       .getByRole("heading", { name: "Know what broke. Know what to do." })

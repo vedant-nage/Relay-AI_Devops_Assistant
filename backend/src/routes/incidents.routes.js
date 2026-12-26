@@ -1,3 +1,4 @@
+const { scopeFor } = require("../providers/docker-scope");
 const { ensure } = require("../utils/ensure");
 const { key, mutate, timeline } = require("../incidents/history");
 const { readDeployments } = require("../incidents/github");
@@ -75,6 +76,7 @@ function registerIncidentRoutes(app, env, integrations = {}) {
       "Enter a search up to 300 characters.",
     );
     await req.loadCredentialFilter();
+    const generation = (await scopeFor(req.space, link)).generation;
     const result = await retrieve(
       link.owner,
       link,
@@ -82,6 +84,11 @@ function registerIncidentRoutes(app, env, integrations = {}) {
       req.scrub(req.body.query),
     );
     await current(req, link);
+    ensure(
+      (await scopeFor(req.space, link)).generation === generation,
+      "Monitoring scope changed.",
+      409,
+    );
     res.json(result);
   });
   app.post("/api/incidents/:id/github", async (req, res) => {

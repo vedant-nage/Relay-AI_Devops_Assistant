@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import React, { useEffect, useState } from "react";
 
 export default function Incidents({ links, api, view = "Incidents" }) {
@@ -86,7 +87,7 @@ export default function Incidents({ links, api, view = "Incidents" }) {
     <section className="incident-workspace">
       <label>
         Connection{" "}
-        <select
+        <Dropdown
           value={selectedId}
           disabled={busy}
           onChange={(e) => {
@@ -101,7 +102,7 @@ export default function Incidents({ links, api, view = "Incidents" }) {
               {l.name}
             </option>
           ))}
-        </select>
+        </Dropdown>
       </label>
       {error && <p role="alert">{error}</p>}
       {!data ? (

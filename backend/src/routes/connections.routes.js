@@ -1,3 +1,4 @@
+const { scopeFor, allows } = require("../providers/docker-scope");
 const { idFor, recordHealth } = require("../monitoring/connection-health");
 const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
@@ -119,13 +120,16 @@ function registerConnectionRoutes(
     }
     if (req.workspaceRole === "owner")
       await notifications.inventory(req.user, link, rows, at);
+    const scope = await scopeFor(req.space, link);
     res.json({
-      rows: rows.map((row) => ({
-        ...row,
-        ...(!req.user.demo && ["Docker", "Kubernetes"].includes(link.kind)
-          ? { alertRef: reference(link, row) }
-          : {}),
-      })),
+      rows: rows
+        .filter((row) => allows(scope, row.id))
+        .map((row) => ({
+          ...row,
+          ...(!req.user.demo && ["Docker", "Kubernetes"].includes(link.kind)
+            ? { alertRef: reference(link, row) }
+            : {}),
+        })),
       at: Date.now(),
     });
   });

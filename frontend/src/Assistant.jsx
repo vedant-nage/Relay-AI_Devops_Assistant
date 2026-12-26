@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -113,7 +114,7 @@ export default function Assistant({
     <div className="studio">
       <section className="talk">
         <div className="sessionBar">
-          <select
+          <Dropdown
             aria-label="Target connection"
             disabled={busy}
             value={link._id}
@@ -127,8 +128,8 @@ export default function Assistant({
                 {l.name} · {l.kind}
               </option>
             ))}
-          </select>
-          <select
+          </Dropdown>
+          <Dropdown
             aria-label="Previous conversations"
             disabled={busy}
             value={thread}
@@ -142,7 +143,7 @@ export default function Assistant({
                 {label.slice(0, 48)}
               </option>
             ))}
-          </select>
+          </Dropdown>
           <button disabled={busy} onClick={() => switchTo(crypto.randomUUID())}>
             <Plus />
             New chat
@@ -242,7 +243,7 @@ export default function Assistant({
         </form>
         <div className="modelbar">
           {model ? (
-            <select
+            <Dropdown
               aria-label="Assistant mode"
               value={mode}
               onChange={(e) => setMode(e.target.value)}
@@ -250,7 +251,7 @@ export default function Assistant({
               <option value="local">Local checks</option>
               <option value="answer">Ask AI · {usage.provider}</option>
               <option value="route">AI tool selection</option>
-            </select>
+            </Dropdown>
           ) : (
             <span>
               {demo ? "Demo · Simulated checks" : "Local checks · AI off"}

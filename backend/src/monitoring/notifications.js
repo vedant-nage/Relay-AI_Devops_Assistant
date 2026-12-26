@@ -1,3 +1,8 @@
+const {
+  scopeFor,
+  allows,
+  allowsReference,
+} = require("../providers/docker-scope");
 const { randomUUID } = require("node:crypto");
 const { createIncidentDelivery } = require("./incident-delivery");
 const { hash } = require("../storage/store");
@@ -59,6 +64,7 @@ function createIncidentNotifications({
     if (!(await eligible(owner, key))) return;
     if ((await space.get("link", link._id))?.rev !== link.rev) return;
     for (const { row, report } of observations.slice(0, 100)) {
+      if (!allows(await scopeFor(space, link), row.id)) continue;
       const kind = kindOf(link, row);
       if (!kind || typeof row.id !== "string" || row.id.length > 256) continue;
       const id = hash(

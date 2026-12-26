@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -228,7 +229,7 @@ export function Overview({
                 </p>
               </div>
               <div className="row wrap">
-                <select
+                <Dropdown
                   aria-label="Overview resource"
                   value={currentKey}
                   onChange={(e) => setSelection(e.target.value)}
@@ -239,8 +240,8 @@ export function Overview({
                       {r.name} · {r.l.name}
                     </option>
                   ))}
-                </select>
-                <select
+                </Dropdown>
+                <Dropdown
                   aria-label="Metric range"
                   value={minutes}
                   onChange={(e) => setMinutes(Number(e.target.value))}
@@ -250,7 +251,7 @@ export function Overview({
                       {x.label}
                     </option>
                   ))}
-                </select>
+                </Dropdown>
               </div>
             </div>
             {query.isError ? (

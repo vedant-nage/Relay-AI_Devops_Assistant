@@ -27,3 +27,23 @@ Use an existing namespace and a kubeconfig with permission to install its Servic
 ## AWS prerequisites
 
 AWS integration deliberately retains the existing dedicated-role allowlist, external-ID negative trust probes, restricted STS session policy and read-only operation set. The operator must have a trusted AWS workload principal, configure source AWS credentials, and register your role ARN under your Relay account ID in RELAY_AWS_ROLES. CloudFormation does not establish those operator prerequisites. The template creates only an IAM role/policy, not EC2 instances. Existing AWS API calls such as CloudWatch metrics may incur charges according to your account. Do not test against a billable AWS account without approval.
+
+### Docker monitoring scope (paired collector)
+
+Choose **All host containers** or **Selected containers only** when generating a
+Docker pairing code. After pairing, open Integrations → Manage monitored
+containers. Search discovered container names, select the exact containers and
+save. An empty selection pauses container monitoring. Discovery sends only
+container IDs/names; selected mode runs stats and bounded logs exclusively for
+the selected IDs. Recreated containers receive new IDs and must be selected
+again. The selected scope is stored in the workspace, not only in the browser.
+Changes invalidate prior connector snapshots and assistant conversations.
+
+Existing Docker collectors continue all-host monitoring. For selected mode,
+rebuild the connector using the current setup command, stop and remove only
+the old connector container, and run again using the same
+`relay-connector-session` named volume. Do not remove the volume; the active
+token is retained until expiry or revocation. Legacy collector snapshots in
+selected mode contain no accepted telemetry until the upgrade. Direct
+credential Docker connections keep their original behavior; this feature
+targets paired Docker collectors. Docker socket privileges remain unchanged.

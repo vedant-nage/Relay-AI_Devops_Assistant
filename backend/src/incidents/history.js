@@ -1,3 +1,8 @@
+const {
+  scopeFor,
+  allows,
+  allowsReference,
+} = require("../providers/docker-scope");
 const { hash, uuid } = require("../storage/store");
 const { diagnose } = require("../diagnostics/analyze");
 const { encodeMarkers } = require("../diagnostics/markers");
@@ -54,6 +59,7 @@ async function observeHistory(db, owner, link, observations, at) {
   const space = db.scope(owner);
   if ((await space.get("link", link._id))?.rev !== link.rev) return;
   for (const { row, report } of observations.slice(0, 100)) {
+    if (!allows(await scopeFor(space, link), row.id)) continue;
     if (typeof row.id !== "string" || row.id.length > 256) continue;
     const resource = key(link._id, row.id).slice(0, 16);
     const id = key(owner, link._id, link.rev, resource);
@@ -196,8 +202,12 @@ async function recordVerification(space, link, target, status) {
 }
 async function timeline(space, link) {
   // Bounded history; the authoritative store, never Qdrant payloads, supplies display data.
+  const scope = await scopeFor(space, link);
   const rows = (await space.all("incident-history", 500)).filter(
-    (r) => r.linkId === link._id && r.linkRev === link.rev,
+    (r) =>
+      r.linkId === link._id &&
+      r.linkRev === link.rev &&
+      allowsReference(scope, link, r.resource),
   );
   const monitor = await space.get(
     "app-monitor",

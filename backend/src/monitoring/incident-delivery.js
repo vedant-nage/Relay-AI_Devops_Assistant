@@ -1,3 +1,4 @@
+const { scopeFor, allowsReference } = require("../providers/docker-scope");
 const { randomUUID } = require("node:crypto");
 const { accountId } = require("../auth/password");
 const MAX_ATTEMPTS = 5;
@@ -86,7 +87,10 @@ function createIncidentDelivery({
       account?.user?.id !== job.owner ||
       !account.emailVerifiedAt ||
       accountId(account.user.name) !== claimed.accountKey ||
-      (website ? link?.generation : link?.rev) !== claimed.linkRev
+      (website ? link?.generation : link?.rev) !== claimed.linkRev ||
+      (!website &&
+        link &&
+        !allowsReference(await scopeFor(space, link), link, claimed.reference))
     ) {
       await space.update(claimed, {
         status: "cancelled",

@@ -207,6 +207,7 @@ function createRateLimits(env = {}) {
       app.post("/api/docker/pair", pairIp);
       app.post("/api/docker/claim", claimIp);
       app.post("/api/docker/snapshot", snapshotIp);
+      app.post("/api/docker/config", snapshotIp);
     },
     // Account keys use only verified session identity. Sessions and IP changes
     // don't reset these budgets. Invalid bearer tokens are filtered before
@@ -218,6 +219,7 @@ function createRateLimits(env = {}) {
       app.post("/api/chat", aiOnly(aiAccount));
       app.post("/api/explain/:id", aiAccount);
       app.post("/api/docker/pair", pairAccount);
+      app.put("/api/docker/scope/:id", pairAccount);
       app.post("/api/links", connectionAccount);
       app.post(
         [

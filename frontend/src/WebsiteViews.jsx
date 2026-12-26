@@ -1,3 +1,4 @@
+import Dropdown from "./Dropdown";
 import React, { useEffect, useState } from "react";
 import {
   AreaChart,
@@ -59,7 +60,7 @@ export function WebsiteSelector({ websites, selected, onSelect }) {
   return (
     <label>
       Public website{" "}
-      <select
+      <Dropdown
         aria-label="Public website"
         value={selected.id}
         onChange={(e) => onSelect(e.target.value)}
@@ -69,7 +70,7 @@ export function WebsiteSelector({ websites, selected, onSelect }) {
             {w.name}
           </option>
         ))}
-      </select>
+      </Dropdown>
     </label>
   );
 }

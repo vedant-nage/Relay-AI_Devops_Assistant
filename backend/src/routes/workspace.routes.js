@@ -1,3 +1,4 @@
+const { scopeFor, allowsReference } = require("../providers/docker-scope");
 const { statusFor } = require("../monitoring/connection-health");
 const {
   TYPE: WEBSITE,
@@ -31,6 +32,25 @@ function registerWorkspaceRoutes(
           : statusFor(space, link),
       ),
     );
+    const scopes = new Map(
+      await Promise.all(
+        links.map(async (link) => [link._id, await scopeFor(space, link)]),
+      ),
+    );
+    const visibleEmails = emails.filter(
+      (e) =>
+        !scopes.has(e.linkId) ||
+        allowsReference(
+          scopes.get(e.linkId),
+          links.find((l) => l._id === e.linkId),
+          e.reference,
+        ),
+    );
+    const visibleChat = chat.filter(
+      (c) =>
+        !scopes.has(c.link) ||
+        (c.scopeGeneration || "all") === scopes.get(c.link).generation,
+    );
     await req.loadCredentialFilter();
     await req.assertSession();
     res.json({
@@ -52,7 +72,7 @@ function registerWorkspaceRoutes(
         env.APP_HEALTH_BACKGROUND === "true" &&
         Boolean(env.APP_HEALTH_HOSTS || env.APP_HEALTH_SELF_SERVICE === "true"),
       notificationEnabled: !req.user.demo && notifications.enabled,
-      notifications: emails.map(
+      notifications: visibleEmails.map(
         ({
           _id,
           reference,
@@ -86,7 +106,7 @@ function registerWorkspaceRoutes(
             a.authVersion === req.authVersion,
         )
         .map(({ authVersion, ...action }) => action),
-      chat: chat
+      chat: visibleChat
         .reverse()
         .map((row) =>
           row.evidence && row.evidenceVersion !== 1

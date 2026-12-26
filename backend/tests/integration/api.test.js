@@ -1017,3 +1017,86 @@ test("AI routing budget exhaustion falls back without a model call", async (t) =
   assert.equal(result.aiUnavailable, true);
   assert.equal(calls, 0);
 });
+
+test("Docker scope persists, filters telemetry and rejects stale or cross-tenant selection", async (t) => {
+  const { a, b, client } = await fixture(t);
+  const cli = client();
+  const catalog = [
+    { id: "aaaaaaaaaaaa", name: "selected-api" },
+    { id: "bbbbbbbbbbbb", name: "excluded-worker" },
+  ];
+  const rows = catalog.map((c) => ({
+    ...c,
+    state: "restarting",
+    issue: true,
+    logsAvailable: true,
+    signals: "OOMKilled",
+  }));
+  const { code } = await a("docker/pair", { name: "scoped", mode: "selected" });
+  const { token } = await cli("docker/claim", {
+    code,
+    protocol: 2,
+    catalog,
+    rows,
+  });
+  const auth = { authorization: "Bearer " + token };
+  const link = (await a("state")).links.find((l) => l.name === "scoped");
+  const path = "docker/scope/" + link._id,
+    inventory = "links/" + link._id;
+  assert.deepEqual((await a(inventory)).rows, []);
+  assert.equal((await a(path)).mode, "selected");
+  await b(path, null, 404);
+  await b(path, { mode: "all", ids: [] }, 404, "PUT");
+  await a(path, { mode: "selected", ids: ["cccccccccccc"] }, 400, "PUT");
+  const before = await cli("docker/config", { catalog }, 200, "POST", auth);
+  await a(path, { mode: "selected", ids: [catalog[0].id] }, 200, "PUT");
+  await cli(
+    "docker/snapshot",
+    { protocol: 2, scopeGeneration: before.generation, rows },
+    409,
+    "POST",
+    auth,
+  );
+  const config = await cli("docker/config", { catalog }, 200, "POST", auth);
+  assert.deepEqual(config.ids, [catalog[0].id]);
+  await cli(
+    "docker/snapshot",
+    { protocol: 2, scopeGeneration: config.generation, rows },
+    200,
+    "POST",
+    auth,
+  );
+  assert.deepEqual(
+    (await a(inventory)).rows.map((r) => r.id),
+    [catalog[0].id],
+  );
+  await a("log-analysis/" + link._id + "/" + catalog[1].id, null, 404);
+  await a(
+    "metrics/" + link._id + "?minutes=15&resource=" + catalog[1].id,
+    null,
+    404,
+  );
+  const chat = await a("chat", { id: link._id, message: "show resources" });
+  assert.doesNotMatch(JSON.stringify(chat), /excluded-worker/);
+  const history = await a("incidents/" + link._id);
+  const selectedRef = require("../../src/storage/store")
+    .hash(JSON.stringify([link._id, catalog[0].id]))
+    .slice(0, 16);
+  assert.ok(history.events.length > 0);
+  assert.ok(history.events.every((e) => e.resource === selectedRef));
+  const old = await a(path);
+  assert.deepEqual(old.ids, [catalog[0].id]);
+  await cli("docker/snapshot", { rows }, 200, "POST", auth);
+  assert.deepEqual((await a(inventory)).rows, []); // legacy collector must upgrade
+  await a(path, { mode: "all", ids: [] }, 200, "PUT");
+  const all = await cli("docker/config", { catalog }, 200, "POST", auth);
+  await cli(
+    "docker/snapshot",
+    { protocol: 2, scopeGeneration: all.generation, rows },
+    200,
+    "POST",
+    auth,
+  );
+  assert.equal((await a(inventory)).rows.length, 2);
+  assert.ok(!(await a("state")).chat.some((c) => c._id === chat._id));
+});

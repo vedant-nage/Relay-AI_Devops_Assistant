@@ -1,3 +1,10 @@
+const {
+  scopeFor,
+  setScope,
+  supported,
+  allows,
+  catalogOf,
+} = require("./docker-scope");
 const { hours } = require("../config/session");
 const { randomBytes } = require("node:crypto");
 const { hash, uuid } = require("../storage/store");
@@ -191,6 +198,8 @@ function pairing(
       ensure(!req.user.demo, "Sign in with a real account.", 403);
       const name = req.body?.name;
       const kind = req.body?.kind ?? "Docker";
+      const mode =
+        req.body?.mode === "selected" && kind === "Docker" ? "selected" : "all";
       ensure(
         ["Docker", "Kubernetes"].includes(kind),
         "Invalid connector type.",
@@ -205,6 +214,7 @@ function pairing(
       pending.set(key, {
         owner: req.user.id,
         kind,
+        mode,
         accountKey: accountId(req.user.name),
         authVersion: req.authVersion,
         sid: req.sid,
@@ -213,6 +223,41 @@ function pairing(
       });
       setTimeout(() => pending.delete(key), 300000).unref();
       res.json({ code });
+    });
+    const authorizedScope = async (req) => {
+      ensure(
+        !req.user.demo && req.workspaceRole === "owner",
+        "Owner access required.",
+        403,
+      );
+      const link = await req.space.get("link", req.params.id);
+      ensure(supported(link), "Connection not found.", 404);
+      const session = await sessionFor(req.user.id, link, req.authVersion);
+      return { link, session };
+    };
+    app.get("/api/docker/scope/:id", async (req, res) => {
+      const { link, session } = await authorizedScope(req);
+      const { mode, ids, generation } = await scopeFor(req.space, link);
+      res.json({
+        mode,
+        ids,
+        generation,
+        catalog:
+          session?.catalog || catalogOf(session?.rows?.map((x) => x.row) || []),
+        protocol: session?.protocol || 1,
+      });
+    });
+    app.put("/api/docker/scope/:id", async (req, res) => {
+      const { link, session } = await authorizedScope(req);
+      await req.assertSession();
+      const { mode, ids, generation } = await setScope(
+        req.space,
+        link,
+        req.body.mode,
+        req.body.ids,
+        session?.catalog || catalogOf(session?.rows?.map((x) => x.row) || []),
+      );
+      res.json({ mode, ids, generation });
     });
   }
   function receive(app) {
@@ -225,7 +270,16 @@ function pairing(
         "Pairing code expired or already used.",
         403,
       );
-      const rows = normalize(req.body.rows, request.kind);
+      const protocol =
+        request.kind === "Docker" && req.body.protocol === 2 ? 2 : 1;
+      const catalog =
+        request.kind === "Docker"
+          ? catalogOf(protocol === 2 ? req.body.catalog : req.body.rows)
+          : [];
+      const rows = normalize(
+        request.mode === "selected" || protocol === 2 ? [] : req.body.rows,
+        request.kind,
+      );
       const at = Date.now();
       const token = random(),
         id = uuid(),
@@ -243,6 +297,8 @@ function pairing(
         id,
       );
       try {
+        if (request.mode === "selected" && supported(link))
+          await setScope(space, link, "selected", [], catalog);
         await root.add(
           "connector-session",
           {
@@ -253,6 +309,9 @@ function pairing(
             linkId: id,
             linkRev: link.rev,
             rows,
+            catalog,
+            protocol,
+            scopeGeneration: (await scopeFor(space, link)).generation,
             at,
           },
           digest,
@@ -274,35 +333,81 @@ function pairing(
       );
       res.json({ token });
     });
+    const authenticate = async (req, _res, next) => {
+      const at = Date.now();
+      const key = hash(
+        req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] || "",
+      );
+      const session = await root.get("connector-session", key);
+      ensure(
+        session && session.until > at && (await validAccount(session)),
+        "Pair again.",
+        403,
+      );
+      const link = await db.scope(session.tenant).get("link", session.linkId);
+      ensure(
+        link?.paired &&
+          link.rev === session.linkRev &&
+          link.connectorDigest === key,
+        "Connection revoked.",
+        403,
+      );
+      req.connectorSnapshot = { at, session, link };
+      next();
+    };
+    app.post(
+      "/api/docker/config",
+      authenticate,
+      snapshotLimit,
+      async (req, res) => {
+        const { session, link } = req.connectorSnapshot;
+        ensure(supported(link), "Not a Docker connection.", 400);
+        const catalog = catalogOf(req.body.catalog);
+        ensure(
+          await root.update(session, { catalog, protocol: 2 }),
+          "Retry configuration.",
+          409,
+        );
+        const { mode, ids, generation } = await scopeFor(
+          db.scope(session.tenant),
+          link,
+        );
+        res.json({ mode, ids, generation });
+      },
+    );
     app.post(
       "/api/docker/snapshot",
-      async (req, _res, next) => {
-        const at = Date.now();
-        const key = hash(
-          req.headers.authorization?.match(/^Bearer ([a-f0-9]{48})$/)?.[1] ||
-            "",
-        );
-        const session = await root.get("connector-session", key);
-        ensure(
-          session && session.until > at && (await validAccount(session)),
-          "Pair again.",
-          403,
-        );
-        const link = await db.scope(session.tenant).get("link", session.linkId);
-        ensure(
-          link?.paired &&
-            link.rev === session.linkRev &&
-            link.connectorDigest === key,
-          "Connection revoked.",
-          403,
-        );
-        req.connectorSnapshot = { at, session, link };
-        next();
-      },
+      authenticate,
       snapshotLimit,
       async (req, res) => {
         const { at, session, link } = req.connectorSnapshot;
-        const rows = normalize(req.body.rows, link.kind);
+        const scope = await scopeFor(db.scope(session.tenant), link);
+        const protocol = supported(link) && req.body.protocol === 2 ? 2 : 1;
+        if (protocol === 2)
+          ensure(
+            req.body.scopeGeneration === scope.generation,
+            "Scope changed. Refresh configuration.",
+            409,
+          );
+        ensure(
+          Array.isArray(req.body.rows) && req.body.rows.length <= 100,
+          "Invalid snapshot.",
+        );
+        const catalog =
+          supported(link) && protocol === 1
+            ? catalogOf(req.body.rows)
+            : session.catalog;
+        // Legacy collectors cannot enforce local selection. Do not accept their telemetry in selected mode.
+        const rows = normalize(
+          supported(link)
+            ? req.body.rows.filter(
+                (r) =>
+                  (protocol === 2 || scope.mode === "all") &&
+                  allows(scope, r?.id),
+              )
+            : req.body.rows,
+          link.kind,
+        );
         const fresh = await db
           .scope(session.tenant)
           .get("link", session.linkId);
@@ -320,7 +425,16 @@ function pairing(
         let current = session;
         for (let attempt = 0; attempt < 3; attempt++) {
           if (at < current.at) return res.json({});
-          if (await root.update(current, { rows, at })) break;
+          if (
+            await root.update(current, {
+              rows,
+              at,
+              protocol,
+              catalog,
+              scopeGeneration: scope.generation,
+            })
+          )
+            break;
           current = await root.get("connector-session", session._id);
           ensure(current && current.until > Date.now(), "Pair again.", 403);
           if (attempt === 2) ensure(false, "Retry snapshot.", 409);
@@ -370,24 +484,37 @@ function pairing(
       "Connector offline. Reconnect or pair again.",
       503,
     );
-    const get = (r) => session.rows.find((x) => x.row.id === r.id);
+    const scopedRows = async () => {
+      const scope = await scopeFor(db.scope(owner), link);
+      if (
+        supported(link) &&
+        (session.scopeGeneration || "all") !== scope.generation
+      )
+        return [];
+      return session.rows.filter((x) => allows(scope, x.row.id));
+    };
+    const get = async (r) => {
+      const row = (await scopedRows()).find((x) => x.row.id === r.id);
+      ensure(row, "Resource is not in monitoring scope.", 404);
+      return row;
+    };
     const unavailable = () =>
       ensure(false, "This connector supports resource snapshots only.");
     return {
-      inventory: async () => session.rows.map((x) => x.row),
+      inventory: async () => (await scopedRows()).map((x) => x.row),
       metric: async (r) => {
         ensure(
           link.kind === "Docker",
           "Pod runtime metrics are not available from this collector.",
         );
-        return get(r).point;
+        return (await get(r)).point;
       },
       inspect: async (r) => ({
-        ...get(r).report,
+        ...(await get(r)).report,
         signal: r.state,
         steps: ["Read sanitized connector snapshot"],
       }),
-      logAnalysis: async (r) => get(r).report,
+      logAnalysis: async (r) => (await get(r)).report,
       extra: unavailable,
       group: unavailable,
     };

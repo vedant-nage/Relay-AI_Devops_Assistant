@@ -1,3 +1,4 @@
+const { scopeFor, allows } = require("../providers/docker-scope");
 const { ensure } = require("../utils/ensure");
 const { hash, uuid } = require("../storage/store");
 const { sampleSeries } = require("../demo/samples");
@@ -83,6 +84,11 @@ function registerMonitoringRoutes(app, notifications) {
       (r) => r.at >= Date.now() - minutes * 60000,
     );
     await req.assertSession();
+    ensure(
+      allows(await scopeFor(req.space, link), row.id),
+      "Resource outside monitoring scope.",
+      404,
+    );
     res.json({
       points,
       warning,
