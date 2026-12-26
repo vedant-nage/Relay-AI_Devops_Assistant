@@ -2,7 +2,7 @@ name: Relay CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, relay-frontend-verification]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -61,6 +61,8 @@ jobs:
         run: node backend/scripts/ci-smoke.js
       - name: Build container image
         run: docker build --tag relay-ci:local .
+      - name: Build Docker connector image
+        run: docker build -f Dockerfile.connector --tag relay-connector:local .
       - name: Isolated container smoke check
         run: docker run --rm --network none --entrypoint node relay-ci:local scripts/ci-smoke.js
       - name: Disposable Qdrant integration smoke

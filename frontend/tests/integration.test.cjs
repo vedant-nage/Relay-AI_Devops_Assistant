@@ -19,6 +19,7 @@ const source = buildSync({
       export {Onboarding} from "./src/Onboarding";
       export {workspaceOptions, default as WorkspaceMenu} from "./src/WorkspaceMenu";
       export {default as RoleMenu} from "./src/RoleMenu";
+      export {createKubernetesManifest} from "./src/ConnectorSetup";
     `,
     resolveDir: path.resolve(__dirname, ".."),
     loader: "ts",
@@ -61,6 +62,7 @@ const {
   workspaceOptions,
   WorkspaceMenu,
   RoleMenu,
+  createKubernetesManifest,
 } = compiled.exports;
 const h = React.createElement;
 const noop = () => {};
@@ -451,5 +453,44 @@ test("website-only views report measured evidence, blocked checks and deployment
       }),
     ),
     /Sent/,
+  );
+});
+
+test("Kubernetes manifest is namespace-scoped, uses only pod read RBAC, and mounts the pairing code as a secret", () => {
+  const input = {
+    namespace: "staging",
+    origin: "https://relay.example.org",
+    code: "a".repeat(48),
+    script: "// kubernetes.default.svc",
+  };
+  const result = createKubernetesManifest(input);
+  assert.equal(result.kind, "List");
+  assert.ok(result.items.every((x) => x.metadata.namespace === "staging"));
+  const role = result.items.find((x) => x.kind === "Role");
+  assert.deepEqual(role.rules, [
+    { apiGroups: [""], resources: ["pods"], verbs: ["get", "list"] },
+  ]);
+  assert.equal(
+    result.items.some((x) => x.kind.startsWith("Cluster")),
+    false,
+  );
+  const deployment = result.items.find((x) => x.kind === "Deployment");
+  const pod = deployment.spec.template.spec;
+  assert.equal(pod.securityContext.runAsNonRoot, true);
+  assert.equal(pod.containers[0].securityContext.readOnlyRootFilesystem, true);
+  assert.equal(
+    pod.containers[0].securityContext.allowPrivilegeEscalation,
+    false,
+  );
+  assert.doesNotMatch(JSON.stringify(deployment), new RegExp(input.code));
+  assert.equal(
+    result.items.find((x) => x.kind === "Secret").stringData.code,
+    input.code,
+  );
+  assert.throws(() =>
+    createKubernetesManifest({ ...input, namespace: "bad/namespace" }),
+  );
+  assert.throws(() =>
+    createKubernetesManifest({ ...input, origin: "http://relay.example.org" }),
   );
 });

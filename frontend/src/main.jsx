@@ -13,6 +13,8 @@ import {
 import ThemeMenu from "./ThemeMenu";
 import WorkspaceMenu from "./WorkspaceMenu";
 import RoleMenu from "./RoleMenu";
+import HostingDeployments from "./HostingDeployments";
+import { DockerSetup, KubernetesSetup } from "./ConnectorSetup";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -108,7 +110,8 @@ const clock = (n) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-const kinds = ["Docker", "Kubernetes", "AWS"];
+const hostedKinds = ["Render", "Railway", "Vercel"];
+const kinds = ["Docker", "Kubernetes", "AWS", ...hostedKinds];
 function Mark() {
   return (
     <div className="brand">
@@ -139,13 +142,20 @@ const fields = {
   Docker: ["endpoint", "ca", "cert", "key"],
   Kubernetes: ["endpoint", "namespace", "token", "ca"],
   AWS: ["region", "roleArn"],
+  Render: ["resource", "token"],
+  Railway: ["resource", "projectId", "environmentId", "token"],
+  Vercel: ["resource", "teamId", "token"],
 };
 const labels = {
   endpoint: "HTTPS endpoint",
   ca: "CA certificate (PEM)",
   cert: "Client certificate (PEM)",
   key: "Client private key (PEM)",
-  token: "Scoped bearer token",
+  token: "Scoped API token",
+  resource: "Service / project ID",
+  projectId: "Project ID",
+  environmentId: "Environment ID",
+  teamId: "Team ID (optional)",
   namespace: "Namespace",
   region: "Region",
   accessKeyId: "Access key ID",
@@ -156,8 +166,11 @@ function Connect({ edit, close, save, busy, err, user }) {
   const [kind, choose] = state(edit.kind || "Docker");
   const [direct, setDirect] = state(false);
   const [code, setCode] = state("");
-  const paired = !direct && kind === "Docker" && !edit._id;
-  const specialized = kind === "AWS" || (!direct && kind !== "Docker");
+  const paired =
+    !direct && ["Docker", "Kubernetes"].includes(kind) && !edit._id;
+  const hosted = hostedKinds.includes(kind);
+  const specialized =
+    hosted || kind === "AWS" || (!direct && kind !== "Docker");
   const [pasteKey, setPasteKey] = state(false);
   const [keyError, setKeyError] = state("");
   const [reading, setReading] = state(false);
@@ -176,12 +189,16 @@ function Connect({ edit, close, save, busy, err, user }) {
           setReading(true);
           try {
             if (paired) {
-              const result = await api("docker/pair", { name });
+              const result = await api("docker/pair", { name, kind });
               setCode(result.code);
               return;
             }
             if (specialized)
-              credentials.mode = kind === "AWS" ? "role" : "serviceAccount";
+              credentials.mode = hosted
+                ? "hosting"
+                : kind === "AWS"
+                  ? "role"
+                  : "serviceAccount";
             if (kind === "Docker" && credentials.key instanceof File) {
               if (!credentials.key.size || credentials.key.size >= 32000) {
                 setKeyError(
@@ -209,9 +226,7 @@ function Connect({ edit, close, save, busy, err, user }) {
               writable: !!writable,
             });
           } catch (error) {
-            setKeyError(
-              paired ? error.message : "Could not read the private key file.",
-            );
+            setKeyError(error.message || "Could not read connection details.");
           } finally {
             setReading(false);
           }
@@ -219,12 +234,17 @@ function Connect({ edit, close, save, busy, err, user }) {
       >
         <div className="row between">
           <h2>{edit._id ? "Replace credentials" : "Connect infrastructure"}</h2>
-          <button type="button" className="plain" onClick={close}>
+          <button
+            type="button"
+            className="plain"
+            aria-label="Close connection dialog"
+            onClick={close}
+          >
             <X />
           </button>
         </div>
         {!edit._id && (
-          <div className="row types">
+          <div className="row types wrap">
             {kinds.map((k) => (
               <button
                 type="button"
@@ -252,7 +272,7 @@ function Connect({ edit, close, save, busy, err, user }) {
             placeholder="e.g. Staging"
           />
         </label>
-        {kind !== "AWS" && (!edit._id || kind !== "Docker") && (
+        {!hosted && kind !== "AWS" && (!edit._id || kind !== "Docker") && (
           <label className="row">
             <input
               type="checkbox"
@@ -268,17 +288,46 @@ function Connect({ edit, close, save, busy, err, user }) {
         )}
         {paired ? (
           <p>
-            Run <code>node backend/connector/docker.js</code> on your local
-            Docker host. Enter the one-time code there within five minutes. Only
-            pair with your own host.
+            {kind === "Docker"
+              ? "Run a packaged connector on your Docker host without installing Relay or Node.js locally."
+              : "Deploy a namespace-scoped outbound collector. No publicly exposed Kubernetes endpoint required."}{" "}
+            Generate a code to begin.
           </p>
+        ) : hosted ? (
+          <div>
+            <p>
+              {kind === "Render"
+                ? "Create a scoped API key with deployment-read access in Render; use your service ID (srv-…)."
+                : kind === "Railway"
+                  ? "Create an environment-scoped project token under Project Settings → Tokens. Copy the service, project and environment IDs."
+                  : "Create a project-scoped Vercel token and copy the project ID (prj_…). Add a team ID only if needed."}
+            </p>
+            <p>
+              Relay reads the latest deployments only. Scope tokens as narrowly
+              as possible; some provider tokens also allow writes. Relay never
+              calls write operations. Add a website URL separately for actual
+              availability monitoring.
+            </p>
+          </div>
         ) : specialized ? (
           kind === "AWS" ? (
-            <p>
-              Use a read-only IAM role. Your external ID is{" "}
-              <code>{user.id}</code>. The administrator must allow this role for
-              your account. Permanent access keys are not accepted.
-            </p>
+            <div>
+              <p>
+                Download the CloudFormation template, create a stack in your AWS
+                account, and enter your Relay operator’s trusted workload role
+                ARN, the monitoring region, and your external ID:{" "}
+                <code>{user.id}</code>.
+              </p>
+              <a href="/connectors/relay-reader.template.json" download>
+                Download AWS setup template
+              </a>
+              <p>
+                Copy the stack’s RoleArn output below. The Relay operator must
+                bind that ARN to your account and configure AWS workload
+                credentials. No permanent customer access keys. AWS API usage
+                may incur charges.
+              </p>
+            </div>
           ) : (
             <p>
               Use a temporary relay-reader token for this namespace. Replace it
@@ -288,9 +337,14 @@ function Connect({ edit, close, save, busy, err, user }) {
         ) : (
           <p>Use approved endpoints and scoped credentials.</p>
         )}
+        {paired && kind === "Docker" && !code && <DockerSetup />}
         {paired && code && (
           <div>
-            <code style={{ overflowWrap: "anywhere" }}>{code}</code>
+            {kind === "Docker" ? (
+              <DockerSetup code={code} />
+            ) : (
+              <KubernetesSetup code={code} />
+            )}
             <p>After pairing, close this window and refresh Connections.</p>
           </div>
         )}
@@ -350,7 +404,7 @@ function Connect({ edit, close, save, busy, err, user }) {
                 />
               ) : (
                 <input
-                  required={f !== "sessionToken"}
+                  required={!["sessionToken", "teamId"].includes(f)}
                   type={/token|key/i.test(f) ? "password" : "text"}
                   spellCheck={false}
                   autoCapitalize="none"
@@ -976,7 +1030,8 @@ function Desk({
       <Cable />
       <h2>Connect your first environment</h2>
       <p>
-        Choose Docker, Kubernetes or AWS to see live infrastructure resources.
+        Connect Docker, Kubernetes, AWS or a hosting provider to see real
+        resources.
         {websites.length > 0
           ? " Your public websites are monitored separately."
           : ""}
@@ -1244,6 +1299,14 @@ function Desk({
                   )}
                 </>
               )}
+              {page === "Deployments" &&
+                !websiteView &&
+                links.some((l) => hostedKinds.includes(l.kind)) && (
+                  <HostingDeployments
+                    links={links.filter((l) => hostedKinds.includes(l.kind))}
+                    api={api}
+                  />
+                )}
               {["Incidents", "Deployments"].includes(page) &&
                 !websiteView &&
                 (links.length ? (
@@ -1343,7 +1406,9 @@ function Desk({
                                     ? "containers"
                                     : l.kind === "AWS"
                                       ? "EC2 instances"
-                                      : "workloads"}
+                                      : hostedKinds.includes(l.kind)
+                                        ? "hosted services"
+                                        : "workloads"}
                                 </div>
                                 <div className="segments">
                                   {items.slice(0, 40).map((r) => (
@@ -1526,7 +1591,10 @@ function Desk({
                           {l.connection?.status &&
                             l.connection.status !== "unknown" && (
                               <span>
-                                Background status: {l.connection.status}
+                                {hostedKinds.includes(l.kind)
+                                  ? "Provider API status: "
+                                  : "Background status: "}
+                                {l.connection.status}
                                 {l.connection.lastSeenAt
                                   ? " · Last seen " +
                                     new Date(
@@ -1566,9 +1634,11 @@ function Desk({
                           </button>
                           {!user.demo && !sharedWorkspace && (
                             <>
-                              <button onClick={() => connect(l)}>
-                                Replace credentials
-                              </button>
+                              {!l.paired && (
+                                <button onClick={() => connect(l)}>
+                                  Replace credentials
+                                </button>
+                              )}
                               <button
                                 className="danger"
                                 onClick={() => {

@@ -20,7 +20,7 @@ import {
 import { Card, Button } from "./public/components/ui/primitives";
 import { WebsiteSummary } from "./WebsiteViews";
 import { workspaceSelection } from "./api";
-type Link = { _id: string; name: string; kind: string };
+type Link = { _id: string; name: string; kind: string; paired?: boolean };
 type Resource = {
   id: string;
   name: string;
@@ -81,7 +81,11 @@ export function Overview({
 }: Props) {
   const [selection, setSelection] = useState(""),
     [minutes, setMinutes] = useState(60);
-  const eligible = rows.filter((r) => r.type !== "Deployment");
+  const eligible = rows.filter(
+    (r) =>
+      !["Deployment", "Hosted service"].includes(r.type) &&
+      !(r.l.kind === "Kubernetes" && r.l.paired),
+  );
   // Avoid automatic CloudWatch requests on overview. AWS metrics remain a
   // deliberate selection; no data is fabricated for an unqueried resource.
   const current =
@@ -369,15 +373,16 @@ export function Overview({
                       </td>
                       <td>{r.detail || "—"}</td>
                       <td>
-                        {r.type !== "Deployment" && (
-                          <button
-                            className="plain"
-                            onClick={() => onMonitor(r)}
-                            aria-label={"Monitor " + r.name}
-                          >
-                            <ArrowUpRight size={16} />
-                          </button>
-                        )}
+                        {!["Deployment", "Hosted service"].includes(r.type) &&
+                          !(r.l.kind === "Kubernetes" && r.l.paired) && (
+                            <button
+                              className="plain"
+                              onClick={() => onMonitor(r)}
+                              aria-label={"Monitor " + r.name}
+                            >
+                              <ArrowUpRight size={16} />
+                            </button>
+                          )}
                       </td>
                     </tr>
                   ))}

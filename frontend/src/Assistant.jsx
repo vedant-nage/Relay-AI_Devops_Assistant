@@ -67,15 +67,17 @@ export default function Assistant({
         status: operation.includes("unavailable") ? "Unavailable" : "Completed",
       })) || [];
   const model = Boolean(usage.provider && usage.provider !== "off");
-  const suggestions = {
-    Docker: [
-      "Show running containers",
-      "List images",
-      "Investigate unhealthy containers",
-    ],
-    Kubernetes: ["Show unhealthy pods", "List deployments", "Show services"],
-    AWS: ["List EC2 instances", "Show S3 buckets"],
-  }[link.kind].concat("Prepare incident report");
+  const suggestions = (
+    {
+      Docker: [
+        "Show running containers",
+        "List images",
+        "Investigate unhealthy containers",
+      ],
+      Kubernetes: ["Show unhealthy pods", "List deployments", "Show services"],
+      AWS: ["List EC2 instances", "Show S3 buckets"],
+    }[link.kind] || ["Show resources", "Investigate failing services"]
+  ).concat("Prepare incident report");
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [thread, link._id, messages.length, busy]);

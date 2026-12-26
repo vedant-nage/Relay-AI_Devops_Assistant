@@ -5,7 +5,7 @@ const { ensure } = require("../utils/ensure");
 const { key, event, retain, mutate } = require("./history");
 
 const { publicIPv4 } = require("../security/ip-policy");
-function validateTarget(value, env) {
+function parseTarget(value) {
   ensure(
     typeof value === "string" && value.length <= 512 && !/[\\\s?#]/.test(value),
     "Invalid health URL.",
@@ -16,10 +16,6 @@ function validateTarget(value, env) {
   } catch {
     ensure(false, "Invalid health URL.");
   }
-  const allowed = (env.APP_HEALTH_HOSTS || "")
-    .split(",")
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean);
   ensure(
     url.protocol === "https:" &&
       !url.username &&
@@ -29,9 +25,20 @@ function validateTarget(value, env) {
       !url.hash &&
       !net.isIP(url.hostname) &&
       /^[a-z0-9.-]+$/.test(url.hostname) &&
-      allowed.includes(url.hostname) &&
       /^\/[a-zA-Z0-9_./-]*$/.test(url.pathname),
-    "Health checks require an operator-allowlisted public HTTPS hostname, without credentials, custom port or query.",
+    "Health checks require a public HTTPS hostname without credentials, custom port or query.",
+  );
+  return url;
+}
+function validateTarget(value, env) {
+  const url = parseTarget(value);
+  const allowed = (env.APP_HEALTH_HOSTS || "")
+    .split(",")
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+  ensure(
+    allowed.includes(url.hostname),
+    "Health checks require an operator-allowlisted public HTTPS hostname.",
   );
   return url;
 }
@@ -251,7 +258,7 @@ function createAppPoller(db, env, requireVerified, check = probe) {
   function tick() {
     if (
       stopped ||
-      !env.APP_HEALTH_HOSTS ||
+      (!env.APP_HEALTH_HOSTS && env.APP_HEALTH_SELF_SERVICE !== "true") ||
       env.APP_HEALTH_BACKGROUND !== "true"
     )
       return Promise.resolve();
@@ -261,7 +268,10 @@ function createAppPoller(db, env, requireVerified, check = probe) {
       });
     return running;
   }
-  if (env.APP_HEALTH_HOSTS && env.APP_HEALTH_BACKGROUND === "true") {
+  if (
+    (env.APP_HEALTH_HOSTS || env.APP_HEALTH_SELF_SERVICE === "true") &&
+    env.APP_HEALTH_BACKGROUND === "true"
+  ) {
     timer = setInterval(() => {
       tick().catch(() => {});
     }, 15000);
@@ -279,6 +289,7 @@ function createAppPoller(db, env, requireVerified, check = probe) {
 module.exports = {
   publicIPv4,
   validateTarget,
+  parseTarget,
   probe,
   configure,
   runMonitor,

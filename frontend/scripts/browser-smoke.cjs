@@ -13,11 +13,16 @@ async function checkIncidentSearch(page) {
   const endpoint = "**/api/incidents/*/search";
   await page.route(endpoint, (route) => {
     if (route.request().postDataJSON().query === "network")
-      return route.fulfill({ status: 503, json: { error: "Search unavailable" } });
+      return route.fulfill({
+        status: 503,
+        json: { error: "Search unavailable" },
+      });
     return route.fulfill({
       json: {
         source: "local",
-        matches: [{ id: "m1", label: "Fixture memory pressure", at: Date.now() }],
+        matches: [
+          { id: "m1", label: "Fixture memory pressure", at: Date.now() },
+        ],
       },
     });
   });
@@ -116,6 +121,22 @@ async function checkIncidentSearch(page) {
     },
     {
       probe: async () => ({ ok: true, status: 200, latency: 12 }),
+      hosting: async (url, options) => {
+        assert.equal(
+          url,
+          "https://api.render.com/v1/services/srv-fixture123456/deploys?limit=20",
+        );
+        assert.equal(options.redirect, "error");
+        return Response.json([
+          {
+            deploy: {
+              id: "dep-browser-fixture",
+              status: "live",
+              createdAt: new Date().toISOString(),
+            },
+          },
+        ]);
+      },
       github: async (url) =>
         Response.json(
           url.includes("/statuses")
@@ -436,6 +457,59 @@ async function checkIncidentSearch(page) {
       if (name === "Incidents") await checkIncidentSearch(page);
     }
     await page.getByText("Local checks · AI off", { exact: false }).waitFor();
+    await open("Integrations");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    const connectModal = page.locator(".modal");
+    await connectModal
+      .getByRole("button", { name: "Docker", exact: true })
+      .click();
+    await connectModal
+      .getByText("Copy build command", { exact: true })
+      .waitFor();
+    await connectModal
+      .getByRole("button", { name: "Kubernetes", exact: true })
+      .click();
+    await connectModal
+      .getByText("Deploy a namespace-scoped outbound collector.", {
+        exact: false,
+      })
+      .waitFor();
+    await connectModal
+      .getByRole("button", { name: "AWS", exact: true })
+      .click();
+    await connectModal
+      .getByRole("link", { name: "Download AWS setup template" })
+      .waitFor();
+    const template = await context.request.get(
+      base + "/connectors/relay-reader.template.json",
+    );
+    assert.equal(template.status(), 200);
+    assert.equal(
+      (await template.json()).Resources.RelayReaderRole.Type,
+      "AWS::IAM::Role",
+    );
+    const bundle = await context.request.get(
+      base + "/connectors/kubernetes.cjs",
+    );
+    assert.equal(bundle.status(), 200);
+    assert.match(await bundle.text(), /kubernetes.default.svc/);
+    await connectModal
+      .getByRole("button", { name: "Render", exact: true })
+      .click();
+    await connectModal.getByLabel("Connection name").fill("Fixture Render");
+    await connectModal
+      .getByLabel("Service / project ID")
+      .fill("srv-fixture123456");
+    await connectModal
+      .getByLabel("Scoped API token")
+      .fill("fixture-browser-token");
+    await connectModal.getByRole("button", { name: "Test and save" }).click();
+    await page
+      .getByRole("heading", { name: "Fixture Render", exact: true })
+      .waitFor();
+    await open("Deployments");
+    await page.getByRole("heading", { name: "Hosting deployments" }).waitFor();
+    await page.getByText("dep-browser-fixture", { exact: true }).waitFor();
     const owner = (await check("session", undefined, "GET")).user;
     const teammate = await browser.newContext();
     try {

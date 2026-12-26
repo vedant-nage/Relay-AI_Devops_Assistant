@@ -9,9 +9,60 @@ const { accountId, version } = require("../auth/password");
 const random = () => randomBytes(24).toString("hex");
 const SESSION_MS = 30 * 86400000;
 const STALE_MS = 60000;
-function normalize(rows) {
+function normalize(rows, kind = "Docker") {
   ensure(Array.isArray(rows) && rows.length <= 100, "Invalid snapshot.");
   return rows.map((r) => {
+    if (kind === "Kubernetes") {
+      ensure(
+        r &&
+          typeof r.id === "string" &&
+          /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+            r.id,
+          ) &&
+          typeof r.name === "string" &&
+          /^[a-z0-9][a-z0-9.-]{0,252}$/.test(r.name) &&
+          ["Pending", "Running", "Succeeded", "Failed", "Unknown"].includes(
+            r.state,
+          ) &&
+          typeof r.issue === "boolean",
+        "Invalid pod snapshot.",
+      );
+      const issue = r.issue || r.state === "Failed";
+      const health = issue
+        ? "failed"
+        : r.state === "Running" && r.health === "healthy"
+          ? "healthy"
+          : "unknown";
+      const point = {
+        at: Date.now(),
+        cpu: null,
+        memory: null,
+        bytes: null,
+        io: null,
+      };
+      const report = diagnose(decodeMarkers(r.signals), undefined, {
+        source: "connector-marker",
+      });
+      return {
+        row: {
+          id: r.id,
+          name: r.name,
+          type: "Pod",
+          state: r.state,
+          detail:
+            health === "healthy"
+              ? "Ready"
+              : issue
+                ? "Pod warning"
+                : "Readiness unconfirmed",
+          issue,
+          health,
+        },
+        point,
+        report,
+        logsAvailable: false,
+      };
+    }
     ensure(
       /^[a-f0-9]{12,64}$/.test(r.id) &&
         typeof r.id === "string" &&
@@ -139,6 +190,11 @@ function pairing(
     app.post("/api/docker/pair", async (req, res) => {
       ensure(!req.user.demo, "Sign in with a real account.", 403);
       const name = req.body?.name;
+      const kind = req.body?.kind ?? "Docker";
+      ensure(
+        ["Docker", "Kubernetes"].includes(kind),
+        "Invalid connector type.",
+      );
       ensure(
         typeof name === "string" && name.trim() && name.length < 50,
         "Enter a connection name.",
@@ -148,6 +204,7 @@ function pairing(
         key = hash(code);
       pending.set(key, {
         owner: req.user.id,
+        kind,
         accountKey: accountId(req.user.name),
         authVersion: req.authVersion,
         sid: req.sid,
@@ -168,7 +225,7 @@ function pairing(
         "Pairing code expired or already used.",
         403,
       );
-      const rows = normalize(req.body.rows);
+      const rows = normalize(req.body.rows, request.kind);
       const at = Date.now();
       const token = random(),
         id = uuid(),
@@ -177,7 +234,7 @@ function pairing(
       const link = await space.add(
         "link",
         {
-          kind: "Docker",
+          kind: request.kind,
           name: request.name,
           writable: false,
           paired: true,
@@ -245,7 +302,7 @@ function pairing(
       snapshotLimit,
       async (req, res) => {
         const { at, session, link } = req.connectorSnapshot;
-        const rows = normalize(req.body.rows);
+        const rows = normalize(req.body.rows, link.kind);
         const fresh = await db
           .scope(session.tenant)
           .get("link", session.linkId);
@@ -315,10 +372,16 @@ function pairing(
     );
     const get = (r) => session.rows.find((x) => x.row.id === r.id);
     const unavailable = () =>
-      ensure(false, "This connector supports container monitoring only.");
+      ensure(false, "This connector supports resource snapshots only.");
     return {
       inventory: async () => session.rows.map((x) => x.row),
-      metric: async (r) => get(r).point,
+      metric: async (r) => {
+        ensure(
+          link.kind === "Docker",
+          "Pod runtime metrics are not available from this collector.",
+        );
+        return get(r).point;
+      },
       inspect: async (r) => ({
         ...get(r).report,
         signal: r.state,

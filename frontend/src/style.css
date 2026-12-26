@@ -1765,3 +1765,15 @@ td.resourceDetail {
 .website-target select {
   max-width: 100%;
 }
+
+.connector-setup pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface, transparent);
+  border: 1px solid var(--border, #777);
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.connector-setup code { overflow-wrap: anywhere; }
+.connector-setup button { margin: 4px 0 8px; }

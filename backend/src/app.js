@@ -148,7 +148,15 @@ async function createApp(
     recovery: createRecovery(root, mail, cookie),
   });
   require("./routes/team.routes").registerTeamRoutes(app, { db, root, mail });
-  registerWorkspace(app, { connector, db, env, adapter, modelFetch, models });
+  registerWorkspace(app, {
+    connector,
+    db,
+    env,
+    adapter,
+    modelFetch,
+    models,
+    hostingFetch: integrations.hosting,
+  });
   connector.register(app);
   registerWorkspaceRoutes(app, {
     env,
@@ -158,7 +166,13 @@ async function createApp(
     notifications,
     connector,
   });
-  registerConnectionRoutes(app, { adapter, env, db, notifications });
+  registerConnectionRoutes(app, {
+    adapter,
+    env,
+    db,
+    notifications,
+    hostingFetch: integrations.hosting,
+  });
   registerMonitoringRoutes(app, notifications);
   registerRunTrace(app);
   require("./routes/incidents.routes").registerIncidentRoutes(

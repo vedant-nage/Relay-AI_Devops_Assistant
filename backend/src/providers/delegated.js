@@ -210,7 +210,9 @@ function serviceAccount(c, env) {
     },
   };
 }
-function delegated(kind, c, owner, env) {
+function delegated(kind, c, owner, env, hostingFetch) {
+  if (require("./hosting").KINDS.includes(kind))
+    return require("./hosting").hosting(kind, c, hostingFetch);
   if (kind === "AWS" && c?.mode === "role") {
     ensure(
       Object.keys(c).every((k) => ["mode", "region", "roleArn"].includes(k)) &&

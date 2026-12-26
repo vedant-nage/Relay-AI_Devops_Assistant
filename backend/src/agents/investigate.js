@@ -28,7 +28,9 @@ async function investigate({ message, agent, link, last, propose, original }) {
       ? "images"
       : kind === "AWS"
         ? "buckets"
-        : "nodes|services";
+        : kind === "Kubernetes"
+          ? "nodes|services"
+          : "(?!)";
   const detail = s.match(new RegExp("\\b(" + extra + ")\\b"));
   const writing =
     /\b(restart|scale)\b/.test(s) &&

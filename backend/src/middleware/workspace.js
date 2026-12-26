@@ -6,7 +6,7 @@ const { createAI, createBudget } = require("../services/model");
 const { hours } = require("../config/session");
 function registerWorkspace(
   app,
-  { connector, db, env, adapter, modelFetch, models },
+  { connector, db, env, adapter, modelFetch, models, hostingFetch },
 ) {
   let budget;
   let modelConfigured = true;
@@ -61,6 +61,7 @@ function registerWorkspace(
           "group",
           "extra",
           "logAnalysis",
+          "deployments",
         ]) {
           if (typeof agent[method] !== "function") continue;
           reads[method] = async (...args) => {
@@ -106,6 +107,7 @@ function registerWorkspace(
               credentials,
               user.id,
               env,
+              hostingFetch,
             )
           : adapter(link.kind, credentials, env);
       return { link, agent: scopedAgent(agent) };

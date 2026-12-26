@@ -4,6 +4,11 @@ COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/index.html frontend/postcss.config.cjs frontend/vite.config.mjs frontend/tsconfig.json ./
 COPY frontend/src ./src
+COPY frontend/scripts/build-connectors.cjs ./scripts/build-connectors.cjs
+COPY backend/connector /app/backend/connector
+COPY backend/src/diagnostics /app/backend/src/diagnostics
+COPY backend/src/security/secrets.js /app/backend/src/security/secrets.js
+COPY deploy/aws/relay-reader.template.json /app/deploy/aws/relay-reader.template.json
 RUN npm run build
 
 FROM node:24-bookworm-slim AS backend-dependencies

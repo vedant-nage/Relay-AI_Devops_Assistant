@@ -3,7 +3,11 @@ const { ensure } = require("../utils/ensure");
 const { uuid } = require("../storage/store");
 const { sampleGroup } = require("../demo/samples");
 const { reference } = require("../monitoring/notifications");
-function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
+const { KINDS } = require("../providers/hosting");
+function registerConnectionRoutes(
+  app,
+  { adapter, env, db, notifications, hostingFetch },
+) {
   app.post("/api/links", async (req, res) => {
     ensure(
       !req.user.demo,
@@ -20,13 +24,21 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
     ensure(!id || prior?.kind === kind, "Connection unavailable.", 404);
     ensure(
       typeof kind === "string" &&
-        ["Docker", "Kubernetes", "AWS"].includes(kind),
+        ["Docker", "Kubernetes", "AWS", ...KINDS].includes(kind),
       "Choose a provider.",
     );
     ensure(
       kind !== "AWS" || credentials?.mode === "role",
       "AWS requires an approved IAM role.",
       403,
+    );
+    ensure(
+      !KINDS.includes(kind) || credentials?.mode === "hosting",
+      "Use hosting credentials.",
+    );
+    ensure(
+      credentials && typeof credentials === "object",
+      "Provide credentials.",
     );
     req.secretFilter.addCredentials(credentials);
     const agent = credentials?.mode
@@ -35,10 +47,17 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
           credentials,
           req.user.id,
           env,
+          hostingFetch,
         )
       : adapter(kind, credentials, env);
     if (kind === "AWS") await agent.verifyTrust();
-    await agent.inventory();
+    if (KINDS.includes(kind))
+      ensure(
+        (await agent.deployments()).length > 0,
+        "No deployments found for this resource. Deploy it first or check the selected IDs.",
+        400,
+      );
+    else await agent.inventory();
     await req.assertSession();
     const key = prior ? prior._id : uuid();
     const doc = {
@@ -78,8 +97,26 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
   app.get("/api/links/:id", async (req, res) => {
     const at = Date.now();
     const { agent, link } = await req.link(req.params.id);
-    const rows = await agent.inventory();
+    let rows;
+    try {
+      rows = await agent.inventory();
+    } catch (error) {
+      if (KINDS.includes(link.kind) && req.workspaceRole === "owner") {
+        await req.assertSession();
+        await recordHealth(req.space, link, false, at);
+      }
+      throw error;
+    }
     await req.assertSession();
+    if (KINDS.includes(link.kind)) {
+      ensure(
+        (await req.space.get("link", link._id))?.rev === link.rev,
+        "Connection changed.",
+        409,
+      );
+      if (req.workspaceRole === "owner")
+        await recordHealth(req.space, link, true, at);
+    }
     if (req.workspaceRole === "owner")
       await notifications.inventory(req.user, link, rows, at);
     res.json({
@@ -92,11 +129,26 @@ function registerConnectionRoutes(app, { adapter, env, db, notifications }) {
       at: Date.now(),
     });
   });
+  app.get("/api/hosting/:id/deployments", async (req, res) => {
+    const { link, agent } = await req.link(req.params.id);
+    ensure(
+      KINDS.includes(link.kind) && !req.user.demo,
+      "Hosting connection required.",
+    );
+    const deployments = await agent.deployments();
+    await req.assertSession();
+    ensure(
+      (await req.space.get("link", link._id))?.rev === link.rev,
+      "Connection changed.",
+      409,
+    );
+    res.json({ deployments });
+  });
   app.get("/api/resources/:id/:tab", async (req, res) => {
     const { link, agent } = await req.link(req.params.id);
     const tab = req.params.tab;
     ensure(
-      link.kind !== "AWS",
+      ["Docker", "Kubernetes"].includes(link.kind),
       "Use AWS inventory or list buckets in Assistant.",
     );
     const items = req.user.demo ? sampleGroup(tab) : await agent.group(tab);

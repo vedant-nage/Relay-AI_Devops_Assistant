@@ -222,6 +222,7 @@ function createRateLimits(env = {}) {
       app.post(
         [
           "/api/websites",
+          "/api/websites/verification",
           "/api/websites/:id/check",
           "/api/websites/:id/github",
         ],

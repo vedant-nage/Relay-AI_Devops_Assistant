@@ -3,7 +3,6 @@ const { ensure } = require("../utils/ensure");
 const { accountId } = require("../auth/password");
 const {
   TYPE,
-  config,
   reset,
   present,
   addWebsite,
@@ -12,6 +11,7 @@ const {
 
 function registerWebsiteRoutes(app, env, root, integrations = {}) {
   const activeImports = new Set();
+  const ownership = require("../incidents/website-ownership");
   app.use("/api/websites", async (req, _res, next) => {
     ensure(
       req.workspaceRole === "owner" && !req.user.demo,
@@ -30,11 +30,29 @@ function registerWebsiteRoutes(app, env, root, integrations = {}) {
     res.json({
       websites: (await req.space.all(TYPE, 10)).map(present),
       background:
-        env.APP_HEALTH_BACKGROUND === "true" && Boolean(env.APP_HEALTH_HOSTS),
+        env.APP_HEALTH_BACKGROUND === "true" &&
+        Boolean(env.APP_HEALTH_HOSTS || env.APP_HEALTH_SELF_SERVICE === "true"),
+      selfService: env.APP_HEALTH_SELF_SERVICE === "true",
     });
   });
+  app.post("/api/websites/verification", (req, res) => {
+    ensure(
+      env.APP_HEALTH_SELF_SERVICE === "true",
+      "Website self-service is disabled.",
+      403,
+    );
+    res.json(ownership.challenge(req.user.id, req.body?.url));
+  });
   app.post("/api/websites", async (req, res) => {
-    const row = await addWebsite(req.space, req.user.id, req.body, env);
+    const fields = await ownership.authorize(
+      req.user.id,
+      req.body,
+      env,
+      null,
+      integrations.ownership,
+    );
+    await req.assertSession();
+    const row = await addWebsite(req.space, req.user.id, req.body, env, fields);
     res.status(201).json(present(row));
   });
   app.patch("/api/websites/:id", async (req, res) => {
@@ -44,7 +62,14 @@ function registerWebsiteRoutes(app, env, root, integrations = {}) {
       "Application changed. Refresh and retry.",
       409,
     );
-    const fields = config(req.body, env);
+    const fields = await ownership.authorize(
+      req.user.id,
+      req.body,
+      env,
+      row,
+      integrations.ownership,
+    );
+    await req.assertSession();
     const patch =
       fields.url === row.url
         ? fields

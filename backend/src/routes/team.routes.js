@@ -141,7 +141,7 @@ function registerTeamRoutes(app, { db, root, mail }) {
     // Explicit allowlist: new routes are owner-only unless reviewed here.
     const read =
       (req.method === "GET" || req.method === "HEAD") &&
-      /^\/(?:state|links\/[^/]+|resources\/[^/]+\/[^/]+|metrics\/[^/]+|log-analysis\/[^/]+\/[^/]+|runs\/[^/]+)\/?$/.test(
+      /^\/(?:state|links\/[^/]+|resources\/[^/]+\/[^/]+|metrics\/[^/]+|log-analysis\/[^/]+\/[^/]+|hosting\/[^/]+\/deployments|runs\/[^/]+)\/?$/.test(
         req.path,
       );
     const localChat =

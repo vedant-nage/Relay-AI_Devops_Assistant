@@ -1,0 +1,37 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Relay monitoring-only role. No resources other than IAM role and its policy are created.",
+  "Parameters": {
+    "RelayPrincipalArn": { "Type": "String", "AllowedPattern": "arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+", "Description": "Trusted Relay workload IAM role ARN, supplied by the Relay operator." },
+    "RelayExternalId": { "Type": "String", "AllowedPattern": "[A-Za-z0-9-]{2,58}", "Description": "Your Relay workspace account ID, shown in the AWS connection form." },
+    "MonitoringRegion": { "Type": "String", "AllowedPattern": "[a-z]{2}-[a-z]+-[0-9]", "Description": "Region Relay may monitor." }
+  },
+  "Resources": {
+    "RelayReaderRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Principal": { "AWS": { "Ref": "RelayPrincipalArn" } },
+            "Action": "sts:AssumeRole",
+            "Condition": { "StringEquals": { "sts:ExternalId": { "Ref": "RelayExternalId" } } }
+          }]
+        },
+        "Policies": [{
+          "PolicyName": "RelayMonitoringReadOnly",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+              { "Effect": "Allow", "Action": ["ec2:DescribeInstances", "cloudwatch:GetMetricData"], "Resource": "*", "Condition": { "StringEquals": { "aws:RequestedRegion": { "Ref": "MonitoringRegion" } } } },
+              { "Effect": "Allow", "Action": ["s3:ListAllMyBuckets", "sts:GetCallerIdentity"], "Resource": "*" }
+            ]
+          }
+        }]
+      }
+    }
+  },
+  "Outputs": { "RoleArn": { "Value": { "Fn::GetAtt": ["RelayReaderRole", "Arn"] }, "Description": "Provide this role ARN to the Relay operator for account binding, then paste it into the connection form." } }
+}

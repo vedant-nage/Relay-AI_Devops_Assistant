@@ -62,6 +62,7 @@ function present(row) {
     nextAt,
     status,
     latency,
+    verifiedUntil: row.verifiedUntil || null,
     reference: hash(row._id + ":" + row.generation).slice(0, 16),
     samples,
     events: (row.events || []).map((event) => {
@@ -91,8 +92,8 @@ function present(row) {
       : null,
   };
 }
-async function addWebsite(space, owner, body, env) {
-  const fields = config(body, env);
+async function addWebsite(space, owner, body, env, authorized) {
+  const fields = authorized || config(body, env);
   // Fixed tenant-specific slots make the capacity limit safe across requests
   // and instances; duplicate-key contention never creates an extra slot.
   for (let i = 0; i < MAX_WEBSITES; i++) {
@@ -126,7 +127,10 @@ async function runWebsite(
       return false;
     let result;
     try {
-      result = await check(row.url, env);
+      result = await check(
+        row.url,
+        require("./website-ownership").probeEnv(row, env, at),
+      );
     } catch (error) {
       result = {
         ok: error.publicMessage ? null : false,

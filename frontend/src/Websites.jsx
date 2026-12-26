@@ -8,6 +8,7 @@ export default function Websites({ links, api, onConnect, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(null);
+  const [proof, setProof] = useState(null);
   const [now, setNow] = useState(Date.now());
   const reload = async () => setData(await api("websites"));
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function Websites({ links, api, onConnect, onChanged }) {
           disabled={busy || !data || data.websites.length >= 10}
           onClick={() => {
             setError("");
+            setProof(null);
             setForm({ name: "", url: "" });
           }}
         >
@@ -102,13 +104,65 @@ export default function Websites({ links, api, onConnect, onChanged }) {
               maxLength={512}
               placeholder="https://example.com/health"
               value={form.url}
-              onChange={(e) => setForm({ ...form, url: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, url: e.target.value });
+                setProof(null);
+              }}
             />
           </label>
           <p>
-            Use an operator-approved HTTPS hostname. Changing the URL resets its
-            health history.
+            {data?.selfService
+              ? "For a new hostname, prove ownership before saving. Previously approved hosts work directly."
+              : "Use an operator-approved HTTPS hostname."}{" "}
+            Changing the URL resets its health history.
           </p>
+          {data?.selfService && (
+            <div>
+              <button
+                type="button"
+                disabled={busy || !form.url}
+                onClick={() =>
+                  work(async () =>
+                    setProof(
+                      await api("websites/verification", { url: form.url }),
+                    ),
+                  )
+                }
+              >
+                Get ownership instructions
+              </button>
+              {proof && (
+                <div className="panel">
+                  <p>Choose one method. Publish this exact text at:</p>
+                  <code style={{ overflowWrap: "anywhere" }}>
+                    {proof.fileUrl}
+                  </code>
+                  <p>
+                    Or add a DNS TXT record at{" "}
+                    <code style={{ overflowWrap: "anywhere" }}>
+                      {proof.txtName}
+                    </code>
+                    .
+                  </p>
+                  <pre
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    {proof.token}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(proof.token)}
+                  >
+                    Copy verification text
+                  </button>
+                  <p>
+                    Keep the record or file in place. Save to verify for 30
+                    days; renew by editing and saving after expiry.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           <div className="row">
             <button className="primary" disabled={busy}>
               Save application
@@ -179,6 +233,9 @@ export default function Websites({ links, api, onConnect, onChanged }) {
                   ? "Last check: " + new Date(row.checkedAt).toLocaleString()
                   : "Not checked yet"}{" "}
                 · {row.samples.length} retained checks · Ref: {row.reference}
+                {row.verifiedUntil &&
+                  " · Ownership expires " +
+                    new Date(row.verifiedUntil).toLocaleDateString()}
               </p>
               {row.samples.length > 0 && (
                 <div

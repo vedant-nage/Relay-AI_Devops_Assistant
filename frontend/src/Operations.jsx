@@ -204,7 +204,11 @@ export function Monitoring({ links, snap, api, ask, initial }) {
     links.find((x) => x.kind === "Docker") ||
     links[0];
   const all = snap[l._id]?.rows || [];
-  const rows = all.filter((r) => r.type !== "Deployment");
+  const rows = all.filter(
+    (r) =>
+      !["Deployment", "Hosted service"].includes(r.type) &&
+      !(l.kind === "Kubernetes" && l.paired),
+  );
   const r = rows.find((x) => x.id === rid) || rows[0];
   const alerts = all.filter((x) => x.issue);
   const latest = result?.points?.at(-1);
@@ -278,7 +282,11 @@ export function Monitoring({ links, snap, api, ask, initial }) {
       </div>
       {!r ? (
         <p>
-          {snap[l._id]?.error || "No measurable resources on this connection."}
+          {snap[l._id]?.error ||
+            (["Render", "Railway", "Vercel"].includes(l.kind) ||
+            (l.kind === "Kubernetes" && l.paired)
+              ? "Runtime metrics are not available for this connection. See Deployments for provider status or add a public website for availability."
+              : "No measurable resources on this connection.")}
         </p>
       ) : !result ? (
         <p>Reading metrics…</p>

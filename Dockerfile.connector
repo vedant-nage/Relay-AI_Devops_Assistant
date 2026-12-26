@@ -1,0 +1,11 @@
+# Build without cloning Relay on the user's host: docker build -f Dockerfile.connector <public git context>
+FROM docker:28-cli AS cli
+FROM node:24-bookworm-slim
+WORKDIR /relay
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+COPY backend/connector/docker.js ./connector/docker.js
+COPY backend/src/diagnostics ./src/diagnostics
+COPY backend/src/security/secrets.js ./src/security/secrets.js
+COPY backend/src/monitoring/health.js ./src/monitoring/health.js
+ENV RELAY_CONNECTOR_SESSION_FILE=/session/token
+ENTRYPOINT ["node", "connector/docker.js"]

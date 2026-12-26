@@ -42,6 +42,12 @@ function registerMonitoringRoutes(app, notifications) {
   });
   app.get("/api/metrics/:id", async (req, res) => {
     const { link, agent } = await req.link(req.params.id);
+    ensure(
+      !(link.kind === "Kubernetes" && link.paired) &&
+        !require("../providers/hosting").KINDS.includes(link.kind),
+      "Provider runtime metrics are not connected. Use a public website monitor.",
+      400,
+    );
     const minutes = Number(req.query.minutes);
     ensure([15, 60, 1440, 10080].includes(minutes), "Invalid range.");
     const row = (await agent.inventory()).find(

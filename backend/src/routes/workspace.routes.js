@@ -35,10 +35,11 @@ function registerWorkspaceRoutes(
     await req.assertSession();
     res.json({
       workspaceRole: req.workspaceRole,
-      links: links.map(({ _id, name, kind, writable, time }, i) => ({
+      links: links.map(({ _id, name, kind, writable, time, paired }, i) => ({
         _id,
         name,
         kind,
+        paired: !!paired,
         writable: req.workspaceRole === "owner" && writable,
         time,
         connection: statuses[i],
@@ -49,7 +50,7 @@ function registerWorkspaceRoutes(
         req.workspaceRole === "owner" &&
         !req.user.demo &&
         env.APP_HEALTH_BACKGROUND === "true" &&
-        Boolean(env.APP_HEALTH_HOSTS),
+        Boolean(env.APP_HEALTH_HOSTS || env.APP_HEALTH_SELF_SERVICE === "true"),
       notificationEnabled: !req.user.demo && notifications.enabled,
       notifications: emails.map(
         ({
