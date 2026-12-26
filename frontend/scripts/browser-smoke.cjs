@@ -396,7 +396,15 @@ async function checkIncidentSearch(page) {
         .getAttribute("aria-pressed"),
       "true",
     );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent?.trim()),
+      "Viewer",
+    );
     await page.keyboard.press("ArrowDown");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent?.trim()),
+      "Analyst",
+    );
     await page.keyboard.press("Enter");
     assert.equal(await role.getAttribute("aria-label"), "Role: Analyst");
     await role.click();

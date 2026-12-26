@@ -283,3 +283,5 @@ Implemented on top of main `3c08519a7c38e0aacf102e94b5d66a0ef3e45408`, retaining
 - Local verification and hosted CI evidence recorded separately after checks. No paid services, external AI, real Docker host or cloud credentials used in regression tests.
 
 - Local verification: 162/162 backend, 12/12 frontend and 6/6 scanner tests passed; TypeScript/Vite production build, tracked-file credential scan (228 files) and compiled-asset/API runtime smoke passed. Browser and container builds pending hosted CI.
+
+- 2026-12-27: Initial full CI passed ([51967667771](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51967667771)); browser CI ([51967667794](https://github.com/vedant-nage/Relay-AI_Devops_Assistant/actions/runs/51967667794)) caught team-role keyboard focus handling. Replaced delayed focus with synchronous layout focus and added explicit browser assertions for Viewer → Analyst keyboard navigation. Local frontend regression suite (12/12), build and tracked credential scan passed. Hosted re-verification required before deployment.

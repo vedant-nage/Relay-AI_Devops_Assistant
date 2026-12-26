@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
@@ -61,7 +61,7 @@ export default function Dropdown({
     setSearch("");
     if (focus) trigger.current?.focus();
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const r = trigger.current?.getBoundingClientRect();
@@ -99,18 +99,16 @@ export default function Dropdown({
     document.addEventListener("keydown", key);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
-    const timer = window.setTimeout(() => {
-      place();
-      (
-        popup.current?.querySelector<HTMLInputElement>("input") ||
-        popup.current?.querySelector<HTMLButtonElement>(
-          '[aria-pressed="true"]:not(:disabled)',
-        ) ||
-        popup.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-      )?.focus();
-    }, 0);
+    // Focus during the commit, before the first keyboard event can reach
+    // the trigger. A timer can race with immediate ArrowDown/Enter input.
+    (
+      popup.current?.querySelector<HTMLInputElement>("input") ||
+      popup.current?.querySelector<HTMLButtonElement>(
+        '[aria-pressed="true"]:not(:disabled)',
+      ) ||
+      popup.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+    )?.focus({ preventScroll: true });
     return () => {
-      clearTimeout(timer);
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", key);
       window.removeEventListener("resize", place);
@@ -139,7 +137,22 @@ export default function Dropdown({
         onKeyDown={(e) => {
           if (["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault();
-            setOpen(true);
+            if (open) {
+              const items = Array.from(
+                popup.current?.querySelectorAll<HTMLButtonElement>(
+                  "button:not(:disabled)",
+                ) || [],
+              );
+              if (items.length) {
+                const current = items.findIndex(
+                  (item) => item.getAttribute("aria-pressed") === "true",
+                );
+                items[
+                  (current + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+                    items.length
+                ].focus();
+              }
+            } else setOpen(true);
           }
         }}
       >
